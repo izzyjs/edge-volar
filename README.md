@@ -28,20 +28,20 @@ AdonisJS is one of them.
 
 ## Packages
 
-| Package | Path | What it is |
-| --- | --- | --- |
-| [`edge-volar`](packages/language_core) | `packages/language_core` | Edge to TypeScript virtual code, the Volar language plug-in and the plug-in API |
-| [`edge-volar-lsp`](packages/language_server) | `packages/language_server` | The language server, `edge-volar-lsp --stdio` for any LSP client |
-| [`edge-volar-adonis`](packages/adonis) | `packages/adonis` | AdonisJS globals, `resources/views` and typed `view.render()` |
-| [`vscode-edge-volar`](packages/vscode) | `packages/vscode` | The VS Code extension |
+| Package                                      | Path                       | What it is                                                                      |
+| -------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| [`edge-volar`](packages/language_core)       | `packages/language_core`   | Edge to TypeScript virtual code, the Volar language plug-in and the plug-in API |
+| [`edge-volar-lsp`](packages/language_server) | `packages/language_server` | The language server, `edge-volar-lsp --stdio` for any LSP client                |
+| [`edge-volar-adonis`](packages/adonis)       | `packages/adonis`          | AdonisJS globals, `resources/views` and typed `view.render()`                   |
+| [`vscode-edge-volar`](packages/vscode)       | `packages/vscode`          | The VS Code extension                                                           |
 
 ## Examples
 
-| Example | What it shows |
-| --- | --- |
-| [`examples/plain_edge`](examples/plain_edge) | edge.js without a framework: `@ts` Props, `@component` checks, typed edge.js globals |
-| [`examples/adonis_hypermedia`](examples/adonis_hypermedia) | The AdonisJS Hypermedia starter kit with `edge-volar-adonis` |
-| [`examples/adonis_livewire`](examples/adonis_livewire) | AdonisJS with `adonisjs-livewire` and Izzy UI |
+| Example                                                    | What it shows                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`examples/plain_edge`](examples/plain_edge)               | edge.js without a framework: `@ts` Props, `@component` checks, typed edge.js globals |
+| [`examples/adonis_hypermedia`](examples/adonis_hypermedia) | The AdonisJS Hypermedia starter kit with `edge-volar-adonis`                         |
+| [`examples/adonis_livewire`](examples/adonis_livewire)     | AdonisJS with `adonisjs-livewire` and Izzy UI                                        |
 
 ## Plug-ins
 
@@ -58,12 +58,12 @@ npm run setup:examples   # builds the packages, runs the AdonisJS codegen in the
 npm test
 ```
 
-| Script | What it does |
-| --- | --- |
-| `npm run build` | Builds every package (core first) |
-| `npm test` | Japa suites: `language_core`, `language_server`, `examples`, `adonis`, `vscode` |
-| `npm run typecheck` | `tsc` over every package, from the sources |
-| `npm run lint` / `npm run format` | oxlint and oxfmt |
+| Script                            | What it does                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| `npm run build`                   | Builds every package (core first)                                               |
+| `npm test`                        | Japa suites: `language_core`, `language_server`, `examples`, `adonis`, `vscode` |
+| `npm run typecheck`               | `tsc` over every package, from the sources                                      |
+| `npm run lint` / `npm run format` | oxlint and oxfmt                                                                |
 
 To try the extension, open this folder in VS Code, run `npm run build -w vscode-edge-volar` and press F5: the
 launch configurations open each example in an Extension Development Host.
