@@ -93,11 +93,14 @@ test.group('edge.js typing patch', () => {
     })
 
     const renderer = path.join(root, 'node_modules/edge.js/build/src/edge/renderer.d.ts')
-    const inode = fs.statSync(renderer).ino
+    // pnpm hard-links node_modules to its global store: that copy must keep its original text
+    const store = path.join(root, 'store-renderer.d.ts')
+    fs.linkSync(renderer, store)
+    const original = fs.readFileSync(store, 'utf8')
     assert.isTrue(patchEdgeTypes(root))
     const patched = fs.readFileSync(renderer, 'utf8')
     assert.include(patched, 'render<View extends string>(templatePath: View, ...state: ViewStateArgs<View>)')
-    assert.notEqual(fs.statSync(renderer).ino, inode)
+    assert.equal(fs.readFileSync(store, 'utf8'), original)
     assert.include(
       fs.readFileSync(path.join(root, 'node_modules/edge.js/build/src/types.d.ts'), 'utf8'),
       'export interface EdgeViews',
