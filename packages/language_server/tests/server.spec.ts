@@ -12,7 +12,8 @@ import {
   type FileSystemWatcher,
 } from 'vscode-languageserver-protocol/node'
 
-const SERVER = fileURLToPath(new URL('../bin/server.ts', import.meta.url))
+// EDGE_VOLAR_SERVER runs the same checks on a bundle (packages/vscode/dist/server.cjs) instead of the sources
+const SERVER = process.env.EDGE_VOLAR_SERVER ?? fileURLToPath(new URL('../bin/server.ts', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('./fixtures/workspace', import.meta.url))
 
 /** The textDocument/* requests below all name the open template. */
@@ -79,10 +80,15 @@ async function startServer(root: string, trusted: boolean) {
 
   const request = <T>(method: string, params: RequestParams) => conn.sendRequest<T>(method, params)
 
+  // shutdown, then exit, then wait for the process: killing it first leaves the exit write on a closed pipe
   const stop = async () => {
     await conn.sendRequest('shutdown')
-    conn.sendNotification('exit')
-    proc.kill()
+    const exited = new Promise((resolve) => proc.once('exit', resolve))
+    await conn.sendNotification('exit')
+    const timer = setTimeout(() => proc.kill(), 2000)
+    await exited
+    clearTimeout(timer)
+    conn.dispose()
   }
 
   return { conn, logs, watchers, uri, src, request, stop }
