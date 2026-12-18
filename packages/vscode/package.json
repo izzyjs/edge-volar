@@ -1,31 +1,30 @@
 {
   "name": "vscode-edge-volar",
   "displayName": "Edge (Volar)",
-  "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "publisher": "izzyjs",
+  "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/izzyjs/edge-volar",
     "directory": "packages/vscode"
   },
-  "engines": {
-    "vscode": "^1.85.0",
-    "node": ">=24.0.0"
-  },
+  "publisher": "izzyjs",
+  "type": "module",
   "main": "./dist/extension.cjs",
-  "activationEvents": [
-    "onLanguage:edge",
-    "workspaceContains:**/*.edge"
-  ],
-  "capabilities": {
-    "untrustedWorkspaces": {
-      "supported": "limited",
-      "description": "Plug-ins run code from the project's dependencies, so they only load in trusted workspaces."
-    }
+  "scripts": {
+    "build": "node --conditions=source --import=@poppinss/ts-exec bin/build.ts",
+    "package": "npm run build && vsce package --no-dependencies --skip-license"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "edge-volar-lsp": "^0.1.0",
+    "esbuild": "^0.24.0",
+    "vscode-languageclient": "^9.0.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   },
   "contributes": {
     "languages": [
@@ -79,17 +78,18 @@
       }
     ]
   },
-  "scripts": {
-    "build": "node --conditions=source --import=@poppinss/ts-exec bin/build.ts",
-    "package": "npm run build && vsce package --no-dependencies --skip-license"
+  "activationEvents": [
+    "onLanguage:edge",
+    "workspaceContains:**/*.edge"
+  ],
+  "engines": {
+    "node": ">=24.0.0",
+    "vscode": "^1.85.0"
   },
-  "devDependencies": {
-    "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.0.0",
-    "edge-volar-lsp": "^0.1.0",
-    "esbuild": "^0.24.0",
-    "vscode-languageclient": "^9.0.1",
-    "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.4.1"
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Plug-ins run code from the project's dependencies, so they only load in trusted workspaces."
+    }
   }
 }

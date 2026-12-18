@@ -2,14 +2,27 @@
   "name": "edge-volar",
   "version": "0.1.0",
   "description": "Edge templates as TypeScript virtual code for Volar, and the plug-in API of the Edge language server",
-  "type": "module",
+  "keywords": [
+    "edge",
+    "edge.js",
+    "language-server",
+    "typescript",
+    "volar"
+  ],
+  "homepage": "https://github.com/izzyjs/edge-volar#readme",
+  "bugs": {
+    "url": "https://github.com/izzyjs/edge-volar/issues"
+  },
   "license": "MIT",
-  "engines": {
-    "node": ">=24.0.0"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/izzyjs/edge-volar.git",
+    "directory": "packages/language_core"
   },
   "files": [
     "build"
   ],
+  "type": "module",
   "main": "./build/index.js",
   "types": "./build/index.d.ts",
   "exports": {
@@ -26,6 +39,10 @@
       "default": "./build/src/types.js"
     }
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "del-cli build && tsup-node",
     "prepublishOnly": "npm run build"
@@ -37,28 +54,11 @@
     "typescript": "^5.9.3",
     "vscode-uri": "^3.2.0"
   },
-  "keywords": [
-    "edge",
-    "edge.js",
-    "volar",
-    "language-server",
-    "typescript"
-  ],
-  "homepage": "https://github.com/izzyjs/edge-volar#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/izzyjs/edge-volar.git",
-    "directory": "packages/language_core"
-  },
-  "bugs": {
-    "url": "https://github.com/izzyjs/edge-volar/issues"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  },
   "devDependencies": {
     "@volar/kit": "^2.4.34",
     "volar-service-typescript": "^0.0.72"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

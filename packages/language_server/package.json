@@ -2,24 +2,41 @@
   "name": "edge-volar-lsp",
   "version": "0.1.0",
   "description": "Language server for Edge templates, built on Volar: types, completion, hover, go-to and diagnostics",
-  "type": "module",
+  "keywords": [
+    "edge",
+    "edge.js",
+    "language-server",
+    "lsp",
+    "volar"
+  ],
+  "homepage": "https://github.com/izzyjs/edge-volar#readme",
+  "bugs": {
+    "url": "https://github.com/izzyjs/edge-volar/issues"
+  },
   "license": "MIT",
-  "engines": {
-    "node": ">=24.0.0"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/izzyjs/edge-volar.git",
+    "directory": "packages/language_server"
+  },
+  "bin": {
+    "edge-volar-lsp": "./build/bin/server.js"
   },
   "files": [
     "build"
   ],
+  "type": "module",
   "main": "./build/index.js",
   "types": "./build/index.d.ts",
-  "bin": {
-    "edge-volar-lsp": "./build/bin/server.js"
-  },
   "exports": {
     ".": {
       "source": "./index.ts",
       "default": "./build/index.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "del-cli build && tsup-node",
@@ -37,24 +54,7 @@
   "devDependencies": {
     "vscode-languageserver-protocol": "^3.18.7"
   },
-  "keywords": [
-    "edge",
-    "edge.js",
-    "volar",
-    "language-server",
-    "lsp"
-  ],
-  "homepage": "https://github.com/izzyjs/edge-volar#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/izzyjs/edge-volar.git",
-    "directory": "packages/language_server"
-  },
-  "bugs": {
-    "url": "https://github.com/izzyjs/edge-volar/issues"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

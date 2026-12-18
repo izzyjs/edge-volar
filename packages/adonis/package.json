@@ -2,17 +2,28 @@
   "name": "edge-volar-adonis",
   "version": "0.1.0",
   "description": "AdonisJS for the Edge language server: globals, resources/views and typed view.render() from @ts Props",
-  "type": "module",
+  "keywords": [
+    "adonisjs",
+    "edge",
+    "language-server",
+    "volar"
+  ],
+  "homepage": "https://github.com/izzyjs/edge-volar#readme",
+  "bugs": {
+    "url": "https://github.com/izzyjs/edge-volar/issues"
+  },
   "license": "MIT",
-  "engines": {
-    "node": ">=24.0.0"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/izzyjs/edge-volar.git",
+    "directory": "packages/adonis"
   },
   "files": [
     "build"
   ],
+  "type": "module",
   "main": "./build/index.js",
   "types": "./build/index.d.ts",
-  "edgeLsp": "./build/src/edge_lsp.js",
   "exports": {
     ".": {
       "source": "./index.ts",
@@ -26,6 +37,10 @@
       "source": "./src/edge_lsp.ts",
       "default": "./build/src/edge_lsp.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "del-cli build && tsup-node",
@@ -47,23 +62,8 @@
       "optional": true
     }
   },
-  "keywords": [
-    "adonisjs",
-    "edge",
-    "volar",
-    "language-server"
-  ],
-  "homepage": "https://github.com/izzyjs/edge-volar#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/izzyjs/edge-volar.git",
-    "directory": "packages/adonis"
+  "engines": {
+    "node": ">=24.0.0"
   },
-  "bugs": {
-    "url": "https://github.com/izzyjs/edge-volar/issues"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  }
+  "edgeLsp": "./build/src/edge_lsp.js"
 }
