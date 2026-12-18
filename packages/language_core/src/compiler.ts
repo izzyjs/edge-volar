@@ -1,0 +1,575 @@
+import { Tokenizer } from 'edge-lexer'
+// Edge -> TypeScript virtual code. Every user expression is copied verbatim and mapped 1:1;
+// the surrounding glue is generated and unmapped.
+import ts from 'typescript'
+import type { CompileContext, TagDefinitions } from './types.ts'
+import type { CodeInformation, CodeMapping } from '@volar/language-core'
+import type { LexerLoc, TagToken, Token } from 'edge-lexer/types'
+
+type Position = LexerLoc['start']
+
+export const CORE_TAGS: TagDefinitions = {
+  if: { block: true, seekable: true },
+  elseif: { block: false, seekable: true },
+  else: { block: false, seekable: false },
+  unless: { block: true, seekable: true },
+  each: { block: true, seekable: true },
+  let: { block: false, seekable: true, noNewLine: true },
+  assign: { block: false, seekable: true, noNewLine: true },
+  eval: { block: false, seekable: true, noNewLine: true },
+  inject: { block: false, seekable: true, noNewLine: true },
+  include: { block: false, seekable: true },
+  includeIf: { block: false, seekable: true },
+  component: { block: true, seekable: true },
+  slot: { block: true, seekable: true, noNewLine: true },
+  stack: { block: false, seekable: true },
+  pushTo: { block: true, seekable: true, noNewLine: true },
+  pushOnceTo: { block: true, seekable: true, noNewLine: true },
+  debugger: { block: false, seekable: false, noNewLine: true },
+  newError: { block: false, seekable: true, noNewLine: true },
+}
+
+// hoisted `const { x } = __state`: only errors may surface here, never go-to/references (they'd point back at the template itself)
+const HOIST: CodeInformation = {
+  verification: true,
+  completion: false,
+  semantic: false,
+  navigation: true,
+  structure: false,
+  format: false,
+}
+
+// A template is JavaScript: nothing in it can carry a type annotation, so noImplicitAny (7xxx) only adds noise
+// (`sizes[size]` with `size` from $props, `(sum, ch) =>` callbacks). Real type errors still surface.
+const IMPLICIT_ANY = new Set([7005, 7006, 7008, 7015, 7019, 7031, 7034, 7053])
+
+const FULL: CodeInformation = {
+  verification: { shouldReport: (_source, code) => !IMPLICIT_ANY.has(Number(code)) },
+  completion: true,
+  semantic: true,
+  navigation: true,
+  structure: true,
+  format: false,
+}
+
+// wire:* checks: the source span is also the string the user typed, completion there comes from the server
+const WIRE: CodeInformation = {
+  verification: true,
+  completion: false,
+  semantic: true,
+  navigation: true,
+  structure: false,
+  format: false,
+}
+
+// what a Livewire directive's value names: `wire:model*` a property, other `wire:<event>` a method;
+// the remaining directives take selectors, durations or expressions, never a member of the component
+const WIRE_OTHER =
+  /^(key|ignore|loading|target|dirty|offline|poll|navigate|transition|stream|replace|show|text|current|cloak|ref|confirm|id|sort)\b/
+
+/** What the value of a `wire:<directive>` names on the component, if anything. */
+export function wireKind(directive: string): 'properties' | 'methods' | undefined {
+  if (/^model(\.|$)/.test(directive)) {
+    return 'properties'
+  }
+
+  if (/^[a-z]/.test(directive) && !WIRE_OTHER.test(directive)) {
+    return 'methods'
+  }
+
+  return undefined
+}
+
+// `wire:click="increment"` (HTML) and `'wire:click': 'increment'` (component args)
+const WIRE_ATTR = /\bwire:([a-z][\w.-]*)['"]?\s*[=:]\s*(['"])([^'"]*)\2/g
+
+function lineStarts(text: string) {
+  const starts = [0]
+
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\n') {
+      starts.push(i + 1)
+    }
+  }
+
+  return starts
+}
+
+interface Insert {
+  at: number
+  len: number
+}
+
+/**
+ * Tokenize with recovery. edge-lexer throws on incomplete constructs, so we repair a shadow copy of the source by
+ * inserting closing tokens, and keep a table of insertions to translate shadow offsets back to real offsets.
+ */
+export function tokenize(source: string, tags: TagDefinitions) {
+  let shadow = source
+  const inserts: Insert[] = []
+  let attempts = 0
+
+  while (true) {
+    try {
+      const tokenizer = new Tokenizer(shadow, tags, {
+        filename: 'a.edge',
+        claimTag: (name) => tags[name] ?? null,
+      })
+
+      tokenizer.parse()
+
+      return { tokens: tokenizer.tokens, shadow, toSource: makeToSource(inserts), repaired: attempts }
+    } catch (error) {
+      if (++attempts > 8) {
+        throw error
+      }
+
+      const { message = '', line = 0 } = error as { message?: string; line?: number }
+
+      if (/Missing token "\)"/.test(message)) {
+        shadow = insertAtLineEnd(shadow, inserts, line, ')')
+      } else if (/Missing token "}"/.test(message)) {
+        const idx = shadow.lastIndexOf('{{')
+        shadow = insertAtLineEnd(shadow, inserts, shadow.slice(0, idx).split('\n').length, '}}')
+      } else if (/Unclosed tag/.test(message)) {
+        inserts.push({ at: shadow.length, len: 5 })
+        shadow += '\n@end'
+      } else {
+        throw error
+      }
+    }
+  }
+}
+
+function insertAtLineEnd(shadow: string, inserts: Insert[], line: number, str: string) {
+  const starts = lineStarts(shadow)
+  const end = (starts[line] ?? shadow.length + 1) - 1
+  let pos = Math.min(Math.max(end, 0), shadow.length)
+
+  if (shadow[pos - 1] === '\r') {
+    pos -= 1
+  }
+
+  for (const insert of inserts) {
+    if (insert.at >= pos) {
+      insert.at += str.length
+    }
+  }
+
+  inserts.push({ at: pos, len: str.length })
+
+  return shadow.slice(0, pos) + str + shadow.slice(pos)
+}
+
+function makeToSource(inserts: Insert[]) {
+  const sorted = [...inserts].sort((a, b) => a.at - b.at)
+
+  return (offset: number) => {
+    let delta = 0
+
+    for (const insert of sorted) {
+      if (insert.at < offset) {
+        delta += insert.len
+      } else {
+        break
+      }
+    }
+
+    return offset - delta
+  }
+}
+
+function declaredNames(code: string) {
+  const names = new Set<string>()
+  const sf = ts.createSourceFile('x.ts', code, ts.ScriptTarget.Latest, true)
+
+  const addBinding = (node: ts.BindingName) => {
+    if (ts.isIdentifier(node)) {
+      names.add(node.text)
+    } else {
+      for (const element of node.elements) {
+        if (!ts.isOmittedExpression(element)) {
+          addBinding(element.name)
+        }
+      }
+    }
+  }
+
+  const walk = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) || ts.isParameter(node)) {
+      addBinding(node.name)
+    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) {
+      names.add(node.name.text)
+    }
+
+    ts.forEachChild(node, walk)
+  }
+
+  walk(sf)
+
+  return { sf, names }
+}
+
+/** Free identifiers of the generated body (flat-scope approximation) -> first generated offset */
+function freeIdentifiers(code: string, extraDeclared: Set<string>) {
+  const { sf, names } = declaredNames(code)
+  const free = new Map<string, number>()
+
+  const walk = (node: ts.Node) => {
+    if (ts.isIdentifier(node)) {
+      const p = node.parent
+
+      const isRef =
+        !(ts.isPropertyAccessExpression(p) && p.name === node) &&
+        !(ts.isPropertyAssignment(p) && p.name === node) &&
+        !(ts.isBindingElement(p) && (p.propertyName === node || p.name === node)) &&
+        !(ts.isVariableDeclaration(p) && p.name === node) &&
+        !(ts.isParameter(p) && p.name === node) &&
+        !(ts.isFunctionDeclaration(p) && p.name === node)
+
+      const name = node.text
+      const declaredElsewhere = names.has(name) || extraDeclared.has(name) || name in globalThis
+      const isFreeName = isRef && name && !declaredElsewhere && !name.startsWith('__') && !free.has(name)
+
+      if (isFreeName) {
+        free.set(name, node.getStart(sf))
+      }
+    }
+
+    ts.forEachChild(node, walk)
+  }
+
+  walk(sf)
+
+  return free
+}
+
+interface Piece {
+  text: string
+  src?: number
+  data?: CodeInformation
+}
+
+export interface CompileResult {
+  /** The generated TypeScript. */
+  text: string
+  mappings: CodeMapping[]
+  tokens: Token[]
+  /** How many closing tokens the recovery inserted. */
+  repaired: number
+  /** The template with every Edge construct blanked out, offsets unchanged. */
+  html: string
+}
+
+export function compile(source: string, ctx: CompileContext = {}): CompileResult {
+  const tags: TagDefinitions = { ...CORE_TAGS, ...ctx.tags }
+
+  for (const tag of Object.keys(ctx.componentTags ?? {})) {
+    tags[tag] = { block: true, seekable: true }
+  }
+
+  const { tokens, shadow, toSource, repaired } = tokenize(source, tags)
+  const starts = lineStarts(shadow)
+  const off = (p: Position) => toSource(starts[p.line - 1] + p.col)
+
+  const body: Piece[] = []
+  const header: Piece[] = []
+  const glue = (text: string) => body.push({ text })
+  const user = (text: string, src: number) => body.push({ text, src })
+
+  // emit a slice of a token's jsArg, one mapped piece per line (edge-lexer strips \r and we must not drift on CRLF)
+  const emit = (tk: { loc: LexerLoc }, arg: string, from = 0, to = arg.length) => {
+    const base = tk.loc.start
+    let idx = from
+
+    for (const [k, ln] of arg.slice(from, to).split('\n').entries()) {
+      const before = arg.slice(0, idx).split('\n')
+      const line = base.line + before.length - 1
+      const col = before.length === 1 ? base.col + idx : (before.at(-1) ?? '').length
+
+      if (k > 0) {
+        glue('\n')
+      }
+
+      if (ln.length) {
+        user(ln, toSource(starts[line - 1] + col))
+      }
+
+      idx += ln.length + 1
+    }
+  }
+
+  const block = (tag: TagToken) => {
+    if (!tag.children.length) {
+      return
+    }
+
+    glue('{\n')
+    visit(tag.children)
+    glue('}\n')
+  }
+
+  const visit = (list: Token[]) => {
+    for (const tk of list) {
+      const type = tk.type as string
+
+      if (type.endsWith('mustache')) {
+        const mustache = tk as Extract<Token, { properties: { jsArg: string }; loc: LexerLoc }>
+        glue('__e(')
+        emit(mustache, mustache.properties.jsArg)
+        glue(');\n')
+      } else if (tk.type === 'comment') {
+        const m = /^\s*@ts\b/.exec(tk.value)
+
+        if (m) {
+          header.push({ text: tk.value.slice(m[0].length), src: off(tk.loc.start) + m[0].length })
+        }
+      } else if (type === 'tag') {
+        const tag = tk as TagToken
+        const { name, jsArg: arg } = tag.properties
+
+        switch (name) {
+          case 'if':
+          case 'unless':
+            glue(name === 'if' ? 'if (' : 'if (!(')
+            emit(tag, arg)
+            glue(name === 'if' ? ') {\n' : ')) {\n')
+            visit(tag.children)
+            glue('}\n')
+            break
+          case 'elseif':
+            glue('} else if (')
+            emit(tag, arg)
+            glue(') {\n')
+            break
+          case 'else':
+            glue('} else {\n')
+            break
+          case 'each': {
+            const m = /^(\s*)(\(?[^()]*?\)?)(\s+in\s+)([\s\S]+)$/.exec(arg)
+
+            if (!m) {
+              glue('__tag("each");\n')
+              break
+            }
+
+            let binding = m[2]
+            let bindingOffset = m[1].length
+
+            if (binding.startsWith('(') && binding.endsWith(')')) {
+              binding = binding.slice(1, -1)
+              bindingOffset += 1
+            }
+
+            glue('for (const [')
+            emit(tag, arg, bindingOffset, bindingOffset + binding.length)
+            glue('] of __each(')
+            emit(tag, arg, m[1].length + m[2].length + m[3].length)
+            glue(')) {\n')
+            visit(tag.children)
+            glue('}\n')
+            break
+          }
+
+          case 'let':
+            glue('let ')
+            emit(tag, arg)
+            glue(';\n')
+            break
+          case 'assign':
+            emit(tag, arg)
+            glue(';\n')
+            break
+          case 'component':
+            glue('__component(')
+            emit(tag, arg)
+            glue(');\n')
+            block(tag)
+            break
+          case 'slot':
+            glue('{ __slot(')
+            emit(tag, arg)
+            glue(');\n')
+            visit(tag.children)
+            glue('}\n')
+            break
+          case 'include':
+          case 'includeIf':
+            glue('__include(')
+            emit(tag, arg)
+            glue(');\n')
+            break
+          default: {
+            const view = ctx.componentTags?.[name]
+
+            if (view) {
+              // `accordion/index.edge` is the component `accordion`
+              glue(`__component(${JSON.stringify(view.replace(/\/index$/, ''))}, `)
+
+              if (arg) {
+                emit(tag, arg)
+              } else {
+                glue('{}')
+              }
+
+              glue(');\n')
+              block(tag)
+            } else {
+              glue(`__tag(${JSON.stringify(name)}, `)
+
+              if (arg) {
+                emit(tag, arg)
+              } else {
+                glue('undefined')
+              }
+
+              glue(');\n')
+              visit(tag.children)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  visit(tokens)
+
+  const bodyText = body.map((p) => p.text).join('')
+  const headerText = header.map((h) => h.text).join('\n')
+  const free = freeIdentifiers(bodyText, new Set([...(ctx.globals ?? []), ...declaredNames(headerText).names]))
+  const bodyStarts: number[] = []
+  let acc = 0
+
+  for (const p of body) {
+    bodyStarts.push(acc)
+    acc += p.text.length
+  }
+
+  const srcOfBodyOffset = (g: number) => {
+    for (const [i, p] of body.entries()) {
+      if (p.src !== undefined && g >= bodyStarts[i] && g < bodyStarts[i] + p.text.length) {
+        return p.src + (g - bodyStarts[i])
+      }
+    }
+
+    return undefined
+  }
+
+  const pieces: Piece[] = []
+  const push = (text: string, src?: number, data?: CodeInformation) => pieces.push({ text, src, data })
+  push('export {};\n')
+
+  for (const h of header) {
+    push(h.text, h.src)
+    push('\n')
+  }
+
+  // `{{-- @ts export interface Props {...} --}}`: the template declares its own state (unless a plug-in already typed it)
+  const ownProps = !ctx.stateType && /\bexport\s+(?:interface|type)\s+Props\b/.test(headerText)
+  const stateType = ctx.stateType ?? (ownProps ? 'Props' : 'Record<string, any>')
+  const strict = ctx.strictState || ownProps
+  push(`export async function __render(__state: ${stateType}) {\n`)
+
+  if (ownProps && ctx.component) {
+    push('const $props = __props(__state);\n')
+  }
+
+  for (const [name, generatedOffset] of free) {
+    push('const { ')
+    push(name, srcOfBodyOffset(generatedOffset), HOIST)
+    push(' } = ')
+    push(strict ? '__state' : '__loose(__state)')
+    push(';\n')
+  }
+
+  pieces.push(...body)
+
+  // Livewire: the member a wire:* directive names must exist on the component (and be a method for actions).
+  // Mapped onto the name inside the quotes, so errors, hover and Ctrl+click land on it.
+  if (ctx.strictState) {
+    for (const m of source.matchAll(WIRE_ATTR)) {
+      const kind = wireKind(m[1])
+      const name = kind && /^\s*([A-Za-z_]\w*)\s*(?:\(|\.|$)/.exec(m[3])?.[1]
+
+      if (!name) {
+        continue
+      } // `$refresh`, `{{ dynamic }}`, empty
+
+      const at = m.index + m[0].length - 1 - m[3].length + m[3].indexOf(name)
+      // the error must start on the mapped name, or Volar drops it: hence `__wire(__state).name`, not `__wire(__state.name)`
+      push(kind === 'methods' ? '__wire(__state).' : '__state.')
+      push(name, at, WIRE)
+      push(';\n')
+    }
+  }
+
+  push('}\n')
+
+  let text = ''
+  const mappings: CodeMapping[] = []
+
+  for (const p of pieces) {
+    if (p.src !== undefined) {
+      mappings.push({
+        sourceOffsets: [p.src],
+        generatedOffsets: [text.length],
+        lengths: [p.text.length],
+        data: p.data ?? FULL,
+      })
+    }
+
+    text += p.text
+  }
+
+  return { text, mappings, tokens, repaired, html: blankHtml(source, tokens, off) }
+}
+
+/**
+ * HTML view of the template: every Edge construct is replaced by spaces of the same length (newlines kept),
+ * so offsets are identical to the source (1:1).
+ */
+export function blankHtml(source: string, tokens: Token[], off: (p: Position) => number) {
+  const ranges: [number, number][] = []
+
+  const walk = (list: Token[]) => {
+    for (const tk of list) {
+      const type = tk.type as string
+
+      if (type === 'tag') {
+        const tag = tk as TagToken
+
+        if (tag.loc.end.line !== tag.loc.start.line || tag.loc.end.col !== tag.loc.start.col) {
+          const a = off(tag.loc.start)
+          const at = source.lastIndexOf('@', a)
+          ranges.push([at < 0 ? a : at, off(tag.loc.end)])
+        }
+
+        walk(tag.children)
+      } else if (tk.type === 'comment') {
+        ranges.push([off(tk.loc.start) - 4, off(tk.loc.end)])
+      } else if (type.endsWith('mustache')) {
+        const { loc } = tk as { loc: LexerLoc }
+        ranges.push([off(loc.start) - (type === 's__mustache' ? 3 : 2), off(loc.end)])
+      }
+    }
+  }
+
+  walk(tokens)
+  const re = /^[ \t]*(@(?:end|else)\b)/gm
+
+  for (let m; (m = re.exec(source));) {
+    ranges.push([m.index + m[0].length - m[1].length, m.index + m[0].length])
+  }
+
+  const chars = source.split('')
+
+  for (const [a, b] of ranges) {
+    for (let i = Math.max(a, 0); i < Math.min(b, chars.length); i++) {
+      if (chars[i] !== '\n' && chars[i] !== '\r') {
+        chars[i] = ' '
+      }
+    }
+  }
+
+  return chars.join('')
+}
