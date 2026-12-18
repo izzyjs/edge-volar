@@ -1,0 +1,42 @@
+{{--
+  Izzy UI · progress.ring
+  Circular progress. Props: value, max (100), size (sm|md|lg|xl), tone, label (accessible name), showValue (default true),
+  thickness, indeterminate
+  Slots: main (custom center content)
+--}}
+@let(max = Number($props.get('max', 100)) || 100)
+@let(indeterminate = $ui.bool($props.get('indeterminate')) || $props.get('value') === undefined || $props.get('value') === null)
+@let(value = indeterminate ? 25 : Math.min(max, Math.max(0, Number($props.get('value')) || 0)))
+@let(percent = Math.round((value / max) * 100))
+@let(size = $props.get('size', 'md'))
+@let(px = { sm: 40, md: 64, lg: 96, xl: 128 }[size] || 64)
+@let(stroke = Number($props.get('thickness', size === 'sm' ? 4 : size === 'md' ? 6 : 8)))
+@let(radius = (px - stroke) / 2)
+@let(circumference = 2 * Math.PI * radius)
+@let(tone = $props.get('tone', 'brand'))
+@let(strokes = { brand: 'text-izzy-brand', success: 'text-izzy-success', warning: 'text-izzy-warning', danger: 'text-izzy-danger', info: 'text-izzy-info', neutral: 'text-izzy-ink-soft' })
+@let(body = (await $slots.main()).trim())
+<div
+  data-izzy="progress-ring"
+  role="progressbar"
+  {{ html.attrs({
+    'aria-label': $props.get('label') || null,
+    'aria-valuemin': '0',
+    'aria-valuemax': String(max),
+    'aria-valuenow': indeterminate ? null : String(value),
+    'aria-busy': indeterminate ? 'true' : null,
+  }) }}
+  style="width: {{ px }}px; height: {{ px }}px"
+  class="{{ $ui.cx('relative inline-flex shrink-0 items-center justify-center font-izzy', $props.get('class')) }}"
+  {{ $props.except(['value', 'max', 'size', 'tone', 'label', 'showValue', 'thickness', 'indeterminate', 'class']).toAttrs() }}
+>
+  <svg viewBox="0 0 {{ px }} {{ px }}" aria-hidden="true" class="{{ $ui.cx('absolute inset-0 -rotate-90', indeterminate && 'animate-spin [animation-duration:1.2s]') }}">
+    <circle cx="{{ px / 2 }}" cy="{{ px / 2 }}" r="{{ radius }}" fill="none" stroke="currentColor" stroke-width="{{ stroke }}" class="text-izzy-sunken"></circle>
+    <circle cx="{{ px / 2 }}" cy="{{ px / 2 }}" r="{{ radius }}" fill="none" stroke="currentColor" stroke-width="{{ stroke }}" stroke-linecap="round" stroke-dasharray="{{ circumference.toFixed(2) }}" stroke-dashoffset="{{ (circumference * (1 - value / max)).toFixed(2) }}" class="{{ $ui.cx('transition-[stroke-dashoffset] duration-500 ease-out', strokes[tone] || strokes.brand) }}"></circle>
+  </svg>
+  @if(body)
+  <span class="relative">{{{ body }}}</span>
+  @elseif(!indeterminate && $props.get('showValue') !== false && size !== 'sm')
+  <span class="{{ $ui.cx('relative font-bold tabular-nums text-izzy-ink', size === 'md' ? 'text-sm' : size === 'lg' ? 'text-xl' : 'text-2xl') }}">{{ percent }}%</span>
+  @end
+</div>

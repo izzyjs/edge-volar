@@ -1,0 +1,19 @@
+<section class="space-y-4 p-6">
+  <input wire:model.live="search" placeholder="Search posts">
+
+  @each(post in posts)
+    <article wire:key="post-{{ post.id }}" class="rounded-lg border p-4">
+      <h2 class="text-lg font-semibold">{{ post.title }}</h2>
+      <p>{{ post.excerpt }}</p>
+      <small>{{ post.author.name }}</small>
+
+      @if(post.published)
+        @ui.badge({ tone: 'success' })
+          Published
+        @end
+      @else
+        <button wire:click="publish({{ post.id }})">Publish</button>
+      @end
+    </article>
+  @end
+</section>

@@ -1,0 +1,59 @@
+{{--
+  Izzy UI · dialog
+  Modal dialog (<izzy-dialog> + native <dialog>). Open with `dialog.trigger`, `data-izzy-open="<id>"`, `IzzyUI.dialog.open(id)`
+  or a `izzy:dialog-open` window event.
+  Props: id (required), title, description, size (sm|md|lg|xl|full), persistent (no Escape / backdrop close),
+         open, closable (show the × button, default true), role (dialog|alertdialog), closeLabel
+  Slots: main, footer
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-dialog', $caller, $context))
+@let(title = $props.get('title'))
+@let(description = $props.get('description'))
+@let(size = $props.get('size', 'md'))
+@let(closable = $props.get('closable') === undefined ? true : $ui.bool($props.get('closable')))
+<izzy-dialog
+  data-izzy="dialog"
+  {{ html.attrs({ id: id, persistent: $ui.bool($props.get('persistent')), open: $ui.bool($props.get('open')), variant: 'modal' }) }}
+  {{ $props.except(['id', 'title', 'description', 'size', 'persistent', 'open', 'closable', 'role', 'closeLabel', 'class']).toAttrs() }}
+>
+  <dialog
+    data-izzy-part="dialog"
+    data-izzy-variant="modal"
+    {{ html.attrs({
+      role: $props.get('role') === 'alertdialog' ? 'alertdialog' : null,
+      'aria-labelledby': title ? id + '-title' : null,
+      'aria-describedby': description ? id + '-description' : null,
+      'aria-label': title ? null : $props.get('aria-label'),
+    }) }}
+    class="{{ $ui.cx(
+      'm-auto w-[calc(100%-2rem)] overflow-visible',
+      { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl', full: 'h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)]' }[size] || 'max-w-lg'
+    ) }}"
+  >
+    <div data-izzy-part="panel" class="{{ $ui.cx('relative flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface font-izzy text-izzy-ink shadow-izzy-overlay', size === 'full' && 'h-full', $props.get('class')) }}">
+      @if(title || description)
+      <header class="flex flex-col gap-1 px-6 pb-2 pt-6 pe-14">
+        @if(title)
+        <h2 id="{{ id }}-title" class="text-lg font-semibold leading-snug tracking-[-0.01em] text-izzy-ink">{{ title }}</h2>
+        @end
+        @if(description)
+        <p id="{{ id }}-description" class="text-sm leading-relaxed text-izzy-ink-soft">{{ description }}</p>
+        @end
+      </header>
+      @end
+      <div data-izzy-part="body" class="{{ $ui.cx('min-h-0 flex-1 overflow-y-auto px-6 py-3 text-sm leading-relaxed text-izzy-ink', !(title || description) && 'pt-6', !$slots.footer && 'pb-6') }}">
+        {{{ await $slots.main() }}}
+      </div>
+      @if($slots.footer)
+      <footer data-izzy-part="footer" class="flex flex-wrap items-center justify-end gap-2 px-6 pb-6 pt-3">
+        {{{ await $slots.footer() }}}
+      </footer>
+      @end
+      @if(closable)
+      <button type="button" data-izzy-part="close" aria-label="{{ $props.get('closeLabel', 'Close') }}" class="absolute end-4 top-4 inline-flex size-8 items-center justify-center rounded-full text-izzy-ink-soft transition-colors hover:bg-izzy-sunken hover:text-izzy-ink">
+        {{ svg('lucide:x', { class: 'size-4', 'aria-hidden': 'true' }) }}
+      </button>
+      @end
+    </div>
+  </dialog>
+</izzy-dialog>

@@ -1,0 +1,1 @@
+/// <reference path="../.adonisjs/livewire/components.d.ts" />

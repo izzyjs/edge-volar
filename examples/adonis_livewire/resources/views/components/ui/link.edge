@@ -1,0 +1,21 @@
+{{--
+  Izzy UI · link
+  Props: href, text, external (adds icon, target=_blank and rel), tone (brand|neutral), externalLabel
+--}}
+@let(external = $ui.bool($props.get('external')))
+<a
+  data-izzy="link"
+  {{ html.attrs({ href: $props.get('href'), target: external ? '_blank' : null, rel: external ? 'noopener noreferrer' : null }) }}
+  class="{{ $ui.cx(
+    'inline-flex items-baseline gap-1 rounded-sm font-medium underline decoration-[1.5px] underline-offset-[3px] transition-colors duration-150',
+    $props.get('tone') === 'neutral' ? 'text-izzy-ink decoration-izzy-line hover:decoration-izzy-ink' : 'text-izzy-brand-text decoration-izzy-brand/35 hover:decoration-izzy-brand-text',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['href', 'external', 'tone', 'class', 'externalLabel', 'text']).toAttrs() }}
+>
+  {{ $props.get('text') ?? '' }}{{{ $slots.main ? await $slots.main() : '' }}}
+  @if(external)
+  <span class="sr-only">({{ $props.get('externalLabel', 'opens in a new tab') }})</span>
+  {{ svg('lucide:arrow-up-right', { class: 'size-3.5 shrink-0 self-center', 'aria-hidden': 'true' }) }}
+  @end
+</a>

@@ -1,0 +1,8 @@
+{{--
+  Izzy UI · dialog.trigger
+  Button that opens a dialog / drawer by id (data-izzy-open). Props: target (dialog id) + every `button` prop
+  Slots: main (label)
+--}}
+@ui.button(Object.assign({}, $props.except(['target']).all(), { 'data-izzy-open': $props.get('target'), 'aria-haspopup': 'dialog' }))
+  {{{ await $slots.main() }}}
+@end

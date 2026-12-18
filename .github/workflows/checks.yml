@@ -24,4 +24,5 @@ jobs:
       - run: npm run lint
       - run: npm run format
       - run: npm run typecheck
+      - run: npm run setup:examples
       - run: npm test

@@ -1,0 +1,59 @@
+{
+  "name": "example-adonis-livewire",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node bin/server.js",
+    "build": "node ace build",
+    "dev": "node ace serve --hmr",
+    "typecheck": "tsc --noEmit"
+  },
+  "imports": {
+    "#controllers/*": "./app/controllers/*.js",
+    "#exceptions/*": "./app/exceptions/*.js",
+    "#models/*": "./app/models/*.js",
+    "#services/*": "./app/services/*.js",
+    "#middleware/*": "./app/middleware/*.js",
+    "#validators/*": "./app/validators/*.js",
+    "#providers/*": "./providers/*.js",
+    "#database/*": "./database/*.js",
+    "#start/*": "./start/*.js",
+    "#config/*": "./config/*.js",
+    "#generated/*": "./.adonisjs/server/*.js"
+  },
+  "dependencies": {
+    "@adonisjs/core": "^7.7.2",
+    "@adonisjs/session": "^8.4.0",
+    "@adonisjs/shield": "^9.0.1",
+    "@adonisjs/static": "^2.0.2",
+    "@adonisjs/vite": "^6.0.5",
+    "@iconify-json/lucide": "^1.2.167",
+    "@izzyjs/edge-tags": "^1.0.0",
+    "@izzyjs/ui": "^0.4.0",
+    "@vinejs/vine": "^4.4.0",
+    "adonisjs-livewire": "^2.3.1",
+    "edge.js": "^6.5.3",
+    "luxon": "^3.7.2",
+    "reflect-metadata": "^0.2.2",
+    "tailwind-merge": "^3.7.3",
+    "tailwind-variants": "^4.1.0"
+  },
+  "devDependencies": {
+    "@adonisjs/assembler": "^8.6.2",
+    "@adonisjs/tsconfig": "^2.0.0",
+    "@poppinss/ts-exec": "^1.5.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "edge-volar-adonis": "^0.1.0",
+    "hot-hook": "^1.1.0",
+    "pino-pretty": "^13.2.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4",
+    "youch": "^4.1.1"
+  }
+}

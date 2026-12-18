@@ -1,0 +1,23 @@
+<div class="space-y-4 p-6">
+  <h2 class="text-xl font-semibold">Contador: {{ count }}</h2>
+
+  @ui.button({ tone: 'brand', size: 'md', 'wire:click': 'increment' })
+    Somar {{ step }}
+  @end
+
+  @ui.button({ appearance: 'outline', 'wire:click': 'decrement' })
+    Subtrair
+  @end
+
+  @!ui.input({ name: "banana", 'wire:model.blur': 'count' })
+
+  @ui.skeleton({  }) 
+    
+  @end
+
+  <ul>
+    @each(item in items)
+      <li wire:key="{{ item.name.replaceAll(' ', '_') }}">{{ item.name }}: {{ item.qty }}</li>
+    @end
+  </ul>
+</div>

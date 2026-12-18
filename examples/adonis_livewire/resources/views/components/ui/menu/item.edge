@@ -1,0 +1,41 @@
+{{--
+  Izzy UI · menu.item
+  Props: icon, shortcut, tone (neutral|danger), href (renders <a>), disabled, value, description
+  Slots: main (label)
+--}}
+@let(href = $props.get('href'))
+@let(disabled = $ui.bool($props.get('disabled')))
+@let(danger = $props.get('tone') === 'danger')
+@let(tag = href ? 'a' : 'button')
+<{{ tag }}
+  role="menuitem"
+  data-izzy-part="item"
+  tabindex="-1"
+  {{ html.attrs({
+    type: tag === 'button' ? 'button' : null,
+    href: href && !disabled ? href : null,
+    'data-value': $props.get('value'),
+    'aria-disabled': disabled ? 'true' : null,
+    'data-tone': danger ? 'danger' : null,
+  }) }}
+  class="{{ $ui.cx(
+    'group/item flex w-full min-h-9 cursor-default select-none items-center gap-2.5 rounded-[0.625rem] px-2.5 py-1.5 text-start text-sm no-underline outline-none transition-colors duration-100',
+    danger ? 'text-izzy-danger-text focus:bg-izzy-danger-soft' : 'text-izzy-ink focus:bg-izzy-sunken',
+    'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['icon', 'shortcut', 'tone', 'href', 'disabled', 'value', 'description', 'class']).toAttrs() }}
+>
+  @if($props.get('icon'))
+  {{ svg($props.get('icon'), { class: 'size-4 shrink-0 ' + (danger ? '' : 'text-izzy-ink-soft group-focus/item:text-izzy-ink'), 'aria-hidden': 'true' }) }}
+  @end
+  <span class="flex min-w-0 flex-1 flex-col">
+    <span class="truncate">{{{ await $slots.main() }}}</span>
+    @if($props.get('description'))
+    <span class="truncate text-xs text-izzy-ink-soft">{{ $props.get('description') }}</span>
+    @end
+  </span>
+  @if($props.get('shortcut'))
+  @!ui.kbd({ text: $props.get('shortcut'), size: 'sm', class: 'ms-4' })
+  @end
+</{{ tag }}>

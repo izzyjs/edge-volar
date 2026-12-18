@@ -1,0 +1,25 @@
+{{--
+  Izzy UI · tooltip
+  Hover / focus hint (<izzy-tooltip>) describing its trigger via aria-describedby. Props: text, placement (top…), shortcut
+  Slots: main (the trigger, e.g. an icon-only button)
+--}}
+<izzy-tooltip
+  data-izzy="tooltip"
+  {{ html.attrs({ placement: $props.get('placement', 'top') }) }}
+  class="{{ $ui.cx('relative inline-flex', $props.get('class')) }}"
+  {{ $props.except(['text', 'placement', 'shortcut', 'class']).toAttrs() }}
+>
+  <span data-izzy-part="trigger" class="inline-flex">{{{ await $slots.main() }}}</span>
+  <span
+    role="tooltip"
+    data-izzy-part="bubble"
+    id="{{ $ui.id('izzy-tooltip', $caller, $context) }}"
+    hidden
+    class="pointer-events-none inline-flex max-w-64 items-center gap-2 rounded-[0.625rem] bg-izzy-ink px-2.5 py-1.5 font-izzy text-xs font-medium leading-snug text-izzy-canvas shadow-izzy-overlay animate-izzy-pop"
+  >
+    {{ $props.get('text') }}
+    @if($props.get('shortcut'))
+    <kbd class="rounded-[0.3rem] bg-izzy-canvas/15 px-1 font-izzy text-[0.6875rem] font-semibold">{{ $props.get('shortcut') }}</kbd>
+    @end
+  </span>
+</izzy-tooltip>

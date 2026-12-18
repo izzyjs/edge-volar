@@ -1,0 +1,41 @@
+{{--
+  Izzy UI · form-field
+  Label / hint / error wrapper used by every form control (and usable on its own for custom controls).
+  Props: label, hint, error, for, name, required, layout (stacked|inline), labelTag (label|span), izzy, hintId, errorId
+--}}
+@let(fieldName = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, fieldName))
+@let(label = $props.get('label'))
+@let(hint = $props.get('hint'))
+@let(controlId = $props.get('for'))
+@let(hintId = $props.get('hintId') || (controlId ? controlId + '-hint' : $ui.id('izzy-hint', $caller, $context)))
+@let(errorId = $props.get('errorId') || (controlId ? controlId + '-error' : $ui.id('izzy-error', $caller, $context)))
+@let(inline = $props.get('layout') === 'inline')
+@let(required = $ui.bool($props.get('required')))
+@let(labelTag = $props.get('labelTag') === 'span' ? 'span' : 'label')
+<div
+  {{ html.attrs({ 'data-izzy': $props.get('izzy', 'form-field'), 'data-izzy-invalid': Boolean(error) }) }}
+  class="{{ $ui.cx(inline ? 'grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-[minmax(8rem,13rem)_1fr] sm:items-start' : 'flex flex-col gap-1.5', 'min-w-0 font-izzy', $props.get('class')) }}"
+  {{ $props.except(['label', 'hint', 'error', 'for', 'name', 'required', 'layout', 'izzy', 'hintId', 'errorId', 'class', 'labelTag']).toAttrs() }}
+>
+  @if(label)
+  <{{ labelTag }} data-izzy-part="label" {{ html.attrs({ for: labelTag === 'label' ? controlId : null, id: controlId ? controlId + '-label' : null }) }} class="{{ $ui.cx('w-fit text-sm font-semibold leading-5 text-izzy-ink', inline && 'sm:pt-2.5') }}">
+    {{ label }}
+    @if(required)
+    <span aria-hidden="true" class="-ms-0.5 text-izzy-danger-text">*</span>
+    @end
+  </{{ labelTag }}>
+  @end
+  <div class="{{ $ui.cx('flex min-w-0 flex-col gap-1.5', inline && !label && 'sm:col-start-2') }}">
+    {{{ $slots.main ? await $slots.main() : '' }}}
+    @if(hint)
+    <p id="{{ hintId }}" data-izzy-part="hint" class="text-[0.8125rem] leading-5 text-izzy-ink-soft">{{ hint }}</p>
+    @end
+    @if(error)
+    <p id="{{ errorId }}" data-izzy-part="error" class="flex items-start gap-1.5 text-[0.8125rem] font-medium leading-5 text-izzy-danger-text">
+      {{ svg('lucide:circle-alert', { class: 'mt-0.5 size-3.5 shrink-0', 'aria-hidden': 'true' }) }}
+      <span>{{ error }}</span>
+    </p>
+    @end
+  </div>
+</div>

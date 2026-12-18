@@ -1,0 +1,37 @@
+{{--
+  Izzy UI · copy-button
+  Copies `value` (or the text / value of `target`, a CSS selector) to the clipboard (<izzy-copy>); swaps the icon to a
+  check for 1.5 s and announces "Copied". Props: value, target, label (default "Copy"), copiedLabel, iconOnly,
+  size (sm|md), appearance (outline|soft|plain)
+--}}
+@let(iconOnly = $ui.bool($props.get('iconOnly')))
+@let(size = $props.get('size', 'md'))
+@let(appearance = $props.get('appearance', 'outline'))
+@let(label = $props.get('label', 'Copy'))
+<izzy-copy
+  data-izzy="copy-button"
+  {{ html.attrs({ value: $props.get('value'), target: $props.get('target'), 'label-copied': $props.get('copiedLabel') }) }}
+  class="{{ $ui.cx('group/copy inline-flex', $props.get('class')) }}"
+  {{ $props.except(['value', 'target', 'label', 'copiedLabel', 'iconOnly', 'size', 'appearance', 'class']).toAttrs() }}
+>
+  <button
+    type="button"
+    {{ html.attrs({ 'aria-label': iconOnly ? label : null }) }}
+    class="{{ $ui.cx(
+      'inline-flex items-center justify-center gap-1.5 rounded-full font-izzy font-semibold transition-colors duration-150',
+      size === 'sm' ? (iconOnly ? 'size-8' : 'h-8 px-3 text-[0.8125rem]') : (iconOnly ? 'size-10' : 'h-10 px-4 text-sm'),
+      appearance === 'outline' && 'border-[1.5px] border-izzy-line bg-izzy-surface text-izzy-ink hover:bg-izzy-sunken',
+      appearance === 'soft' && 'bg-izzy-sunken text-izzy-ink hover:bg-izzy-line/70',
+      appearance === 'plain' && 'text-izzy-ink-soft hover:bg-izzy-sunken hover:text-izzy-ink',
+      'group-data-[izzy-copied]/copy:text-izzy-success-text'
+    ) }}"
+    {{ $props.except(['value', 'target', 'label', 'copiedLabel', 'iconOnly', 'size', 'appearance', 'class']).toAttrs() }}
+  >
+    {{ svg('lucide:copy', { class: 'size-4 group-data-[izzy-copied]/copy:hidden', 'aria-hidden': 'true' }) }}
+    {{ svg('lucide:check', { class: 'hidden size-4 group-data-[izzy-copied]/copy:block', 'aria-hidden': 'true' }) }}
+    @if(!iconOnly)
+    <span>{{ label }}</span>
+    @end
+  </button>
+  <span data-izzy-part="status" role="status" class="sr-only"></span>
+</izzy-copy>

@@ -1,0 +1,28 @@
+{{--
+  Izzy UI · menu.radio
+  Radio menu item (role=menuitemradio) used inside menu.radioGroup. Props: checked, value, icon, disabled
+  Slots: main (label)
+--}}
+@let(disabled = $ui.bool($props.get('disabled')))
+<button
+  type="button"
+  role="menuitemradio"
+  data-izzy-part="item"
+  tabindex="-1"
+  aria-checked="{{ $ui.bool($props.get('checked')) ? 'true' : 'false' }}"
+  {{ html.attrs({ 'data-value': $props.get('value'), 'aria-disabled': disabled ? 'true' : null }) }}
+  class="{{ $ui.cx(
+    'group/item flex w-full min-h-9 cursor-default select-none items-center gap-2.5 rounded-[0.625rem] px-2.5 py-1.5 text-start text-sm text-izzy-ink outline-none transition-colors duration-100 focus:bg-izzy-sunken',
+    'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['checked', 'value', 'icon', 'disabled', 'class']).toAttrs() }}
+>
+  <span class="inline-flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] border-izzy-line transition-colors group-aria-checked/item:border-izzy-brand-solid">
+    <span class="size-2 rounded-full bg-izzy-brand-solid opacity-0 transition-opacity group-aria-checked/item:opacity-100"></span>
+  </span>
+  @if($props.get('icon'))
+  {{ svg($props.get('icon'), { class: 'size-4 shrink-0 text-izzy-ink-soft', 'aria-hidden': 'true' }) }}
+  @end
+  <span class="min-w-0 flex-1 truncate">{{{ await $slots.main() }}}</span>
+</button>

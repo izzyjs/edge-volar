@@ -1,0 +1,22 @@
+{{--
+  Izzy UI · accordion
+  Group of disclosure sections (<izzy-accordion> managing native <details>). Props: type (single|multiple), appearance
+         (separated|contained|plain)
+  Slots: main (accordion.item children)
+--}}
+@let(appearance = $props.get('appearance', 'contained'))
+@inject({ accordionAppearance: appearance })
+<izzy-accordion
+  data-izzy="accordion"
+  {{ html.attrs({ type: $props.get('type', 'single') }) }}
+  class="{{ $ui.cx(
+    'block font-izzy',
+    appearance === 'contained' && 'divide-y-[1.5px] divide-izzy-line overflow-hidden rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface',
+    appearance === 'separated' && 'flex flex-col gap-2.5',
+    appearance === 'plain' && 'divide-y-[1.5px] divide-izzy-line',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['type', 'appearance', 'class']).toAttrs() }}
+>
+  {{{ await $slots.main() }}}
+</izzy-accordion>

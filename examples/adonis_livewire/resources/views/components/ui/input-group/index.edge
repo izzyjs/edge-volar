@@ -1,0 +1,21 @@
+{{--
+  Izzy UI · input-group
+  Joins inputs, buttons, native selects and `inputGroup.addon`s into one control. Props: label (→ aria-label)
+--}}
+<div
+  data-izzy="input-group"
+  role="group"
+  {{ html.attrs({ 'aria-label': $props.get('label') }) }}
+  class="{{ $ui.cx(
+    'flex w-full items-stretch font-izzy isolate',
+    '[&>*]:rounded-none [&>*]:shadow-none [&>*_[data-izzy-part=box]]:rounded-none [&>*_[data-izzy-part=control]]:rounded-none',
+    '[&>*:first-child]:rounded-s-izzy-control [&>*:first-child_[data-izzy-part=box]]:rounded-s-izzy-control [&>*:first-child_[data-izzy-part=control]]:rounded-s-izzy-control',
+    '[&>*:last-child]:rounded-e-izzy-control [&>*:last-child_[data-izzy-part=box]]:rounded-e-izzy-control [&>*:last-child_[data-izzy-part=control]]:rounded-e-izzy-control',
+    '[&>*:not(:first-child)]:-ms-[1.5px] [&>*:focus-within]:z-10 [&>[data-izzy=button]]:active:scale-100',
+    '[&>[data-izzy=input]]:flex-1 [&>[data-izzy=native-select]]:w-auto [&>[data-izzy=native-select]]:shrink-0',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['label', 'class']).toAttrs() }}
+>
+  {{{ $slots.main ? await $slots.main() : '' }}}
+</div>

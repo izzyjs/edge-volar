@@ -1,0 +1,14 @@
+{{--
+  Izzy UI · inputGroup.addon
+  Static text or icon segment inside an input-group. Props: icon, text
+--}}
+<span
+  data-izzy="input-addon"
+  class="{{ $ui.cx('flex shrink-0 items-center gap-1.5 border-[1.5px] border-izzy-line bg-izzy-sunken px-3.5 text-sm font-medium text-izzy-ink-soft', $props.get('class')) }}"
+  {{ $props.except(['icon', 'text', 'class']).toAttrs() }}
+>
+  @if($props.get('icon'))
+  {{ svg($props.get('icon'), { class: 'size-4', 'aria-hidden': 'true' }) }}
+  @end
+  {{ $props.get('text') ?? '' }}{{{ $slots.main ? await $slots.main() : '' }}}
+</span>

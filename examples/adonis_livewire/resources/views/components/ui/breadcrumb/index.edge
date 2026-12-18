@@ -1,0 +1,24 @@
+{{--
+  Izzy UI · breadcrumb
+  Props: items ([{ label, href, icon }], last item is the current page), label (default "Breadcrumb"), separator (icon name)
+  Slots: main (breadcrumb.item children, used when `items` is absent)
+--}}
+@let(items = $props.get('items') || [])
+@let(separator = $props.get('separator', 'lucide:chevron-right'))
+@inject({ breadcrumbSeparator: separator })
+<nav
+  data-izzy="breadcrumb"
+  aria-label="{{ $props.get('label', 'Breadcrumb') }}"
+  class="{{ $ui.cx('font-izzy text-sm', $props.get('class')) }}"
+  {{ $props.except(['items', 'label', 'separator', 'class']).toAttrs() }}
+>
+  <ol class="flex flex-wrap items-center gap-1.5">
+    @if(items.length)
+    @each((item, index) in items)
+    @!ui.breadcrumb.item({ href: item.href, icon: item.icon, label: item.label, current: index === items.length - 1, separator: separator })
+    @end
+    @else
+    {{{ await $slots.main() }}}
+    @end
+  </ol>
+</nav>

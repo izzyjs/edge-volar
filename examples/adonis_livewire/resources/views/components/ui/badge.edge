@@ -1,0 +1,61 @@
+{{--
+  Izzy UI · badge
+  Props: tone, appearance (solid|soft|outline), size (sm|md), icon, dot, removable, removeLabel
+--}}
+@let(tone = $props.get('tone', 'neutral'))
+@let(appearance = $props.get('appearance', 'soft'))
+@let(size = $props.get('size', 'md'))
+@let(removable = $ui.bool($props.get('removable')))
+@let(tones = {
+  solid: {
+    neutral: 'bg-izzy-ink text-izzy-canvas',
+    brand: 'bg-izzy-brand-solid text-izzy-brand-ink',
+    danger: 'bg-izzy-danger-solid text-izzy-danger-ink',
+    success: 'bg-izzy-success-solid text-izzy-success-ink',
+    warning: 'bg-izzy-warning-solid text-izzy-warning-ink',
+    info: 'bg-izzy-info-solid text-izzy-info-ink',
+  },
+  soft: {
+    neutral: 'bg-izzy-sunken text-izzy-ink',
+    brand: 'bg-izzy-brand-soft text-izzy-brand-text',
+    danger: 'bg-izzy-danger-soft text-izzy-danger-text',
+    success: 'bg-izzy-success-soft text-izzy-success-text',
+    warning: 'bg-izzy-warning-soft text-izzy-warning-text',
+    info: 'bg-izzy-info-soft text-izzy-info-text',
+  },
+  outline: {
+    neutral: 'border-izzy-line text-izzy-ink',
+    brand: 'border-izzy-brand/70 text-izzy-brand-text',
+    danger: 'border-izzy-danger/70 text-izzy-danger-text',
+    success: 'border-izzy-success/70 text-izzy-success-text',
+    warning: 'border-izzy-warning text-izzy-warning-text',
+    info: 'border-izzy-info/70 text-izzy-info-text',
+  },
+})
+@let(dots = { neutral: 'bg-izzy-ink-soft', brand: 'bg-izzy-brand', danger: 'bg-izzy-danger', success: 'bg-izzy-success', warning: 'bg-izzy-warning', info: 'bg-izzy-info' })
+<span
+  data-izzy="badge"
+  {{ html.attrs({ 'data-izzy-tone': tone, 'data-izzy-dismissible': removable }) }}
+  class="{{ $ui.cx(
+    'inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-full border-[1.5px] border-transparent font-izzy font-semibold leading-none',
+    size === 'sm' ? 'h-5 gap-1 px-2 text-[0.6875rem]' : 'h-6 gap-1.5 px-2.5 text-xs',
+    (tones[appearance] || tones.soft)[tone] || (tones[appearance] || tones.soft).neutral,
+    removable && (size === 'sm' ? 'pe-0.5' : 'pe-1'),
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['tone', 'appearance', 'size', 'icon', 'dot', 'removable', 'removeLabel', 'class']).toAttrs() }}
+>
+  @if($ui.bool($props.get('dot')))
+  <span data-izzy-part="dot" aria-hidden="true" class="{{ $ui.cx('size-1.5 shrink-0 rounded-full', appearance === 'solid' ? 'bg-current' : dots[tone]) }}"></span>
+  @elseif($props.get('icon'))
+  {{ svg($props.get('icon'), { class: size === 'sm' ? 'size-3 shrink-0' : 'size-3.5 shrink-0', 'aria-hidden': 'true' }) }}
+  @end
+  {{{ $slots.main ? await $slots.main() : '' }}}
+  @if(removable)
+  <izzy-dismiss>
+    <button type="button" data-izzy-part="remove" aria-label="{{ $props.get('removeLabel', 'Remove') }}" class="{{ $ui.cx('inline-flex shrink-0 items-center justify-center rounded-full opacity-70 transition hover:bg-current/15 hover:opacity-100', size === 'sm' ? 'size-4' : 'size-[1.125rem]') }}">
+      {{ svg('lucide:x', { class: 'size-3', 'aria-hidden': 'true' }) }}
+    </button>
+  </izzy-dismiss>
+  @end
+</span>

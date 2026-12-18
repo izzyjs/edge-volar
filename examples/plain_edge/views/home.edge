@@ -1,0 +1,10 @@
+{{-- @ts
+  export interface Props {
+    title: string
+    users: { name: string }[]
+  }
+--}}
+<h1>{{ truncate(title, 20) }}</h1>
+@each(user in users)
+  @!greeting({ name: user.name })
+@end

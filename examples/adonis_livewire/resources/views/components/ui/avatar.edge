@@ -1,0 +1,40 @@
+{{--
+  Izzy UI · avatar
+  Props: src, name (initials from first + last word; also used for alt/title), size (xs|sm|md|lg|xl), shape (circle|squircle),
+         status (online|away|busy|offline), statusLabel
+--}}
+@let(size = $props.get('size', 'md'))
+@let(shape = $props.get('shape', 'squircle'))
+@let(name = $props.get('name'))
+@let(initials = $ui.initials(name))
+@let(status = $props.get('status'))
+@let(palette = ['bg-izzy-brand-soft text-izzy-brand-text', 'bg-izzy-info-soft text-izzy-info-text', 'bg-izzy-success-soft text-izzy-success-text', 'bg-izzy-warning-soft text-izzy-warning-text', 'bg-izzy-danger-soft text-izzy-danger-text'])
+@let(colour = palette[(name || '').split('').reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % palette.length])
+@let(statusTones = { online: 'bg-izzy-success', away: 'bg-izzy-warning', busy: 'bg-izzy-danger', offline: 'bg-izzy-ink-soft' })
+@let(statusLabels = { online: 'Online', away: 'Away', busy: 'Busy', offline: 'Offline' })
+<span
+  data-izzy="avatar"
+  {{ html.attrs({ title: name, role: 'img', 'aria-label': name ? (status ? name + ' (' + ($props.get('statusLabel') || statusLabels[status] || status) + ')' : name) : null, 'aria-hidden': name ? null : 'true' }) }}
+  class="{{ $ui.cx(
+    'relative inline-flex shrink-0 select-none items-center justify-center font-izzy font-semibold',
+    { xs: 'size-6 text-[0.625rem]', sm: 'size-8 text-xs', md: 'size-10 text-sm', lg: 'size-12 text-base', xl: 'size-16 text-xl' }[size] || 'size-10 text-sm',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['src', 'name', 'size', 'shape', 'status', 'statusLabel', 'class']).toAttrs() }}
+>
+  <span data-izzy-part="frame" class="{{ $ui.cx('relative flex size-full items-center justify-center overflow-hidden', shape === 'circle' ? 'rounded-full' : { xs: 'rounded-[0.45rem]', sm: 'rounded-[0.6rem]', md: 'rounded-[0.8rem]', lg: 'rounded-[0.95rem]', xl: 'rounded-[1.25rem]' }[size] || 'rounded-[0.8rem]', colour) }}">
+    <span aria-hidden="true">
+      @if(initials)
+      {{ initials }}
+      @else
+      {{ svg('lucide:user-round', { class: 'size-5' }) }}
+      @end
+    </span>
+    @if($props.get('src'))
+    <img src="{{ $props.get('src') }}" alt="" class="absolute inset-0 size-full object-cover" loading="lazy" onerror="this.remove()" />
+    @end
+  </span>
+  @if(status)
+  <span data-izzy-part="status" aria-hidden="true" class="{{ $ui.cx('absolute -bottom-0.5 -end-0.5 rounded-full ring-2 ring-izzy-surface', size === 'xs' || size === 'sm' ? 'size-2.5' : 'size-3', statusTones[status] || 'bg-izzy-ink-soft') }}"></span>
+  @end
+</span>

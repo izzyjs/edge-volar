@@ -1,0 +1,20 @@
+{
+  "resources/css/app.css": {
+    "file": "app-EqnC2MOk.css",
+    "name": "app",
+    "names": [
+      "app.css"
+    ],
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "app-BDYfzwT1.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "css": [
+      "app-EqnC2MOk.css"
+    ]
+  }
+}

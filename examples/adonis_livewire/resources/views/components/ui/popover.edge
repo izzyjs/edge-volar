@@ -1,0 +1,34 @@
+{{--
+  Izzy UI · popover
+  Non-modal panel anchored to a trigger (<izzy-popover>). Props: placement (bottom-center…), title, label
+         (accessible name when there is no title), width (Tailwind class), padding (none|sm|md)
+  Slots: trigger (a button), main (panel content)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-popover', $caller, $context))
+@let(title = $props.get('title'))
+<izzy-popover
+  data-izzy="popover"
+  {{ html.attrs({ id: id, placement: $props.get('placement', 'bottom-center') }) }}
+  class="{{ $ui.cx('relative inline-block', $props.get('class')) }}"
+  {{ $props.except(['id', 'placement', 'title', 'label', 'width', 'padding', 'class']).toAttrs() }}
+>
+  <span data-izzy-part="trigger" class="inline-flex">
+    {{{ $slots.trigger ? await $slots.trigger() : '' }}}
+  </span>
+  <div
+    role="dialog"
+    data-izzy-part="panel"
+    hidden
+    {{ html.attrs({ id: id + '-panel', 'aria-labelledby': title ? id + '-title' : null, 'aria-label': title ? null : $props.get('label') }) }}
+    class="{{ $ui.cx(
+      'rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface font-izzy text-sm text-izzy-ink shadow-izzy-overlay animate-izzy-pop',
+      { none: 'p-0', sm: 'p-3', md: 'p-4' }[$props.get('padding', 'md')] || 'p-4',
+      $props.get('width', 'w-72')
+    ) }}"
+  >
+    @if(title)
+    <h3 id="{{ id }}-title" class="mb-1.5 text-[0.9375rem] font-semibold text-izzy-ink">{{ title }}</h3>
+    @end
+    {{{ await $slots.main() }}}
+  </div>
+</izzy-popover>

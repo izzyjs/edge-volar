@@ -1,0 +1,19 @@
+{{--
+  Izzy UI · fieldset
+  Props: legend, description, disabled
+--}}
+@let(descId = $props.get('description') ? $ui.id('izzy-fieldset-desc', $caller, $context) : null)
+<fieldset
+  data-izzy="fieldset"
+  {{ html.attrs({ disabled: $ui.bool($props.get('disabled')), 'aria-describedby': descId }) }}
+  class="{{ $ui.cx('flex min-w-0 flex-col gap-5 font-izzy disabled:opacity-60', $props.get('class')) }}"
+  {{ $props.except(['legend', 'description', 'disabled', 'class']).toAttrs() }}
+>
+  @if($props.get('legend'))
+  <legend data-izzy-part="legend" class="float-left w-full text-base font-semibold leading-6 text-izzy-ink">{{ $props.get('legend') }}</legend>
+  @end
+  @if(descId)
+  <p id="{{ descId }}" data-izzy-part="description" class="-mt-4 text-sm leading-5 text-izzy-ink-soft">{{ $props.get('description') }}</p>
+  @end
+  {{{ $slots.main ? await $slots.main() : '' }}}
+</fieldset>

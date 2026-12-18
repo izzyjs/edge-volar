@@ -1,0 +1,19 @@
+{{--
+  Izzy UI · heading
+  Props: level (1–6, semantic tag), size (xs|sm|md|lg|xl|2xl, visual size independent of level), text
+--}}
+@let(level = Math.min(Math.max(Number($props.get('level', 2)) || 2, 1), 6))
+@let(defaultSize = { 1: '2xl', 2: 'xl', 3: 'lg', 4: 'md', 5: 'sm', 6: 'xs' }[level])
+@let(size = $props.get('size', defaultSize))
+<h{{ level }}
+  data-izzy="heading"
+  class="{{ $ui.cx('font-izzy text-izzy-ink text-balance', {
+    xs: 'text-sm font-semibold leading-5',
+    sm: 'text-base font-semibold leading-6',
+    md: 'text-lg font-semibold leading-7 tracking-[-0.01em]',
+    lg: 'text-xl font-bold leading-7 tracking-[-0.015em]',
+    xl: 'text-2xl font-bold leading-8 tracking-[-0.02em]',
+    '2xl': 'text-3xl font-extrabold leading-9 tracking-[-0.025em] sm:text-4xl sm:leading-10',
+  }[size] || 'text-lg font-semibold', $props.get('class')) }}"
+  {{ $props.except(['level', 'size', 'class', 'text']).toAttrs() }}
+>{{ $props.get('text') ?? '' }}{{{ $slots.main ? await $slots.main() : '' }}}</h{{ level }}>

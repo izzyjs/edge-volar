@@ -1,0 +1,9 @@
+{{--
+  Izzy UI · kbd
+  Keyboard key chip. Props: text (or main slot), size (sm|md)
+--}}
+<kbd
+  data-izzy="kbd"
+  class="{{ $ui.cx('inline-flex min-w-[1.5rem] items-center justify-center rounded-lg border-[1.5px] border-b-[2.5px] border-izzy-line bg-izzy-surface px-1.5 font-izzy font-semibold text-izzy-ink-soft', $props.get('size') === 'sm' ? 'h-5 text-[0.6875rem]' : 'h-6 text-xs', $props.get('class')) }}"
+  {{ $props.except(['text', 'size', 'class']).toAttrs() }}
+>{{ $props.get('text') ?? '' }}{{{ $slots.main ? await $slots.main() : '' }}}</kbd>

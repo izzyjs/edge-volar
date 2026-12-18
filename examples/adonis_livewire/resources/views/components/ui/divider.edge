@@ -1,0 +1,23 @@
+{{--
+  Izzy UI · divider
+  Props: orientation (horizontal|vertical), label (centered text)
+--}}
+@let(vertical = $props.get('orientation') === 'vertical')
+@if($props.get('label') && !vertical)
+<div
+  data-izzy="divider"
+  role="separator"
+  aria-orientation="horizontal"
+  aria-label="{{ $props.get('label') }}"
+  class="{{ $ui.cx('flex w-full items-center gap-3 font-izzy text-xs font-semibold uppercase tracking-[0.08em] text-izzy-ink-soft before:h-[1.5px] before:flex-1 before:rounded-full before:bg-izzy-line after:h-[1.5px] after:flex-1 after:rounded-full after:bg-izzy-line', $props.get('class')) }}"
+  {{ $props.except(['orientation', 'label', 'class']).toAttrs() }}
+>{{ $props.get('label') }}</div>
+@else
+<div
+  data-izzy="divider"
+  role="separator"
+  aria-orientation="{{ vertical ? 'vertical' : 'horizontal' }}"
+  class="{{ $ui.cx('shrink-0 rounded-full bg-izzy-line', vertical ? 'mx-1 w-[1.5px] self-stretch' : 'h-[1.5px] w-full', $props.get('class')) }}"
+  {{ $props.except(['orientation', 'label', 'class']).toAttrs() }}
+></div>
+@end

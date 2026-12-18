@@ -1,0 +1,86 @@
+{{--
+  Izzy UI · checkbox-group
+  Props: legend, name, options ([{ value, label, description, icon, disabled }] or strings), value (array of checked values),
+         hint, error, required, disabled, variant (list|cards|chips), direction (vertical|horizontal)
+  Unknown attributes (wire:model, x-model, …) are applied to every checkbox.
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-checkbox-group', $caller, $context))
+@let(name = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, name ? name.replace('[]', '') : name))
+@let(hint = $props.get('hint'))
+@let(variant = $props.get('variant', 'list'))
+@let(options = $ui.options($props.get('options')))
+@let(value = $props.get('value', []))
+@let(groupDisabled = $ui.bool($props.get('disabled')))
+@let(horizontal = $props.get('direction') === 'horizontal')
+@let(passthrough = $props.except(['legend', 'name', 'options', 'value', 'hint', 'error', 'required', 'disabled', 'variant', 'direction', 'class', 'id']).toAttrs())
+<fieldset
+  data-izzy="checkbox-group"
+  {{ html.attrs({ id: id, 'data-izzy-variant': variant, 'aria-describedby': [hint ? id + '-hint' : null, error ? id + '-error' : null].filter(Boolean).join(' ') || null, 'aria-invalid': error ? 'true' : null, disabled: groupDisabled }) }}
+  class="{{ $ui.cx('flex min-w-0 flex-col gap-3 font-izzy', $props.get('class')) }}"
+>
+  @if($props.get('legend'))
+  <legend data-izzy-part="legend" class="mb-3 text-sm font-semibold leading-5 text-izzy-ink">
+    {{ $props.get('legend') }}
+    @if($ui.bool($props.get('required')))
+    <span aria-hidden="true" class="text-izzy-danger-text">*</span>
+    @end
+  </legend>
+  @end
+  <div data-izzy-part="options" class="{{ $ui.cx(
+    variant === 'cards' ? 'grid gap-3 sm:grid-cols-2' : variant === 'chips' ? 'flex flex-wrap gap-2' : (horizontal ? 'flex flex-wrap gap-x-6 gap-y-3' : 'flex flex-col gap-3')
+  ) }}">
+    @each((option, index) in options)
+    @let(optionId = id + '-' + index)
+    @let(isDisabled = groupDisabled || Boolean(option.disabled))
+    @if(variant === 'cards')
+    <label for="{{ optionId }}" class="group/card relative flex cursor-pointer items-start gap-3 rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface p-4 transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-izzy-ink-soft/45 has-[:checked]:border-izzy-brand has-[:checked]:bg-izzy-brand-soft/60 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-izzy-brand/55 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
+      @if(option.icon)
+      <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-izzy-sunken text-izzy-ink-soft transition-colors group-has-[:checked]/card:bg-izzy-brand-solid group-has-[:checked]/card:text-izzy-brand-ink">{{ svg(option.icon, { class: 'size-[1.125rem]', 'aria-hidden': 'true' }) }}</span>
+      @end
+      <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="text-sm font-semibold leading-5 text-izzy-ink">{{ option.label }}</span>
+        @if(option.description)
+        <span class="text-[0.8125rem] leading-5 text-izzy-ink-soft">{{ option.description }}</span>
+        @end
+      </span>
+      <span class="relative mt-0.5 flex size-5 shrink-0">
+        <input type="checkbox" data-izzy-part="control" id="{{ optionId }}" {{ html.attrs({ name: name, value: option.value, checked: $ui.includes(value, option.value), disabled: isDisabled }) }} class="peer size-5 cursor-pointer appearance-none rounded-[0.45rem] border-[1.5px] border-izzy-ink-soft/45 bg-izzy-surface transition duration-150 checked:border-izzy-brand-solid checked:bg-izzy-brand-solid focus-visible:outline-none" {{ passthrough }} />
+        {{ svg('lucide:check', { class: 'pointer-events-none absolute inset-0 m-auto size-3.5 text-izzy-brand-ink opacity-0 peer-checked:opacity-100', 'stroke-width': '3', 'aria-hidden': 'true' }) }}
+      </span>
+    </label>
+    @elseif(variant === 'chips')
+    <label for="{{ optionId }}" class="relative inline-flex cursor-pointer select-none items-center gap-1.5 rounded-full border-[1.5px] border-izzy-line bg-izzy-surface py-1.5 ps-3.5 pe-3.5 text-sm font-semibold text-izzy-ink transition-[border-color,background-color,color,padding] duration-150 ease-out hover:bg-izzy-sunken has-[:checked]:border-izzy-brand-solid has-[:checked]:bg-izzy-brand-solid has-[:checked]:ps-2.5 has-[:checked]:text-izzy-brand-ink has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-izzy-brand/55 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
+      <input type="checkbox" data-izzy-part="control" id="{{ optionId }}" {{ html.attrs({ name: name, value: option.value, checked: $ui.includes(value, option.value), disabled: isDisabled }) }} class="peer sr-only" {{ passthrough }} />
+      {{ svg('lucide:check', { class: 'hidden size-3.5 peer-checked:block', 'stroke-width': '3', 'aria-hidden': 'true' }) }}
+      @if(option.icon)
+      {{ svg(option.icon, { class: 'size-4 peer-checked:hidden', 'aria-hidden': 'true' }) }}
+      @end
+      {{ option.label }}
+    </label>
+    @else
+    <div class="flex items-start gap-3">
+      <span class="relative mt-px flex size-5 shrink-0">
+        <input type="checkbox" data-izzy-part="control" id="{{ optionId }}" {{ html.attrs({ name: name, value: option.value, checked: $ui.includes(value, option.value), disabled: isDisabled, 'aria-describedby': option.description ? optionId + '-desc' : null }) }} class="{{ $ui.cx('peer size-5 cursor-pointer appearance-none rounded-[0.45rem] border-[1.5px] bg-izzy-surface transition duration-150 ease-out checked:border-izzy-brand-solid checked:bg-izzy-brand-solid disabled:cursor-not-allowed disabled:opacity-50', error ? 'border-izzy-danger' : 'border-izzy-ink-soft/45 hover:border-izzy-ink-soft/80') }}" {{ passthrough }} />
+        {{ svg('lucide:check', { class: 'pointer-events-none absolute inset-0 m-auto size-3.5 text-izzy-brand-ink opacity-0 transition peer-checked:opacity-100', 'stroke-width': '3', 'aria-hidden': 'true' }) }}
+      </span>
+      <span class="flex min-w-0 flex-col gap-0.5">
+        <label for="{{ optionId }}" class="{{ $ui.cx('cursor-pointer text-sm font-medium leading-[1.375rem] text-izzy-ink', isDisabled && 'cursor-not-allowed opacity-55') }}">{{ option.label }}</label>
+        @if(option.description)
+        <span id="{{ optionId }}-desc" class="text-[0.8125rem] leading-5 text-izzy-ink-soft">{{ option.description }}</span>
+        @end
+      </span>
+    </div>
+    @end
+    @end
+  </div>
+  @if(hint)
+  <p id="{{ id }}-hint" data-izzy-part="hint" class="text-[0.8125rem] leading-5 text-izzy-ink-soft">{{ hint }}</p>
+  @end
+  @if(error)
+  <p id="{{ id }}-error" data-izzy-part="error" class="flex items-start gap-1.5 text-[0.8125rem] font-medium leading-5 text-izzy-danger-text">
+    {{ svg('lucide:circle-alert', { class: 'mt-0.5 size-3.5 shrink-0', 'aria-hidden': 'true' }) }}
+    <span>{{ error }}</span>
+  </p>
+  @end
+</fieldset>

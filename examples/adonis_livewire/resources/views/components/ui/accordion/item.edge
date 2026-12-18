@@ -1,0 +1,47 @@
+{{--
+  Izzy UI · accordion.item
+  One section of an accordion (native <details>). Props: title, open, disabled, icon, description
+  Slots: main (content), title (custom heading content)
+--}}
+@let(appearance = $context.accordionAppearance || 'contained')
+@let(disabled = $ui.bool($props.get('disabled')))
+@let(open = $ui.bool($props.get('open')))
+<details
+  data-izzy-part="item"
+  {{ html.attrs({ open: open, 'data-izzy-open': open, 'data-izzy-disabled': disabled }) }}
+  class="{{ $ui.cx(
+    'group/acc',
+    appearance === 'separated' && 'rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['title', 'open', 'disabled', 'icon', 'description', 'class']).toAttrs() }}
+>
+  <summary
+    data-izzy-part="summary"
+    {{ html.attrs({ 'aria-disabled': disabled ? 'true' : null, 'aria-expanded': open ? 'true' : 'false' }) }}
+    class="{{ $ui.cx(
+      'flex cursor-pointer list-none items-center gap-3 rounded-izzy-panel text-start text-[0.9375rem] font-semibold text-izzy-ink transition-colors [&::-webkit-details-marker]:hidden',
+      appearance === 'plain' ? 'py-4' : 'px-5 py-4 hover:bg-izzy-sunken/60',
+      appearance === 'contained' && 'rounded-none',
+      'aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+    ) }}"
+  >
+    @if($props.get('icon'))
+    {{ svg($props.get('icon'), { class: 'size-[1.125rem] shrink-0 text-izzy-ink-soft', 'aria-hidden': 'true' }) }}
+    @end
+    <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span>{{{ $slots.title ? await $slots.title() : '' }}}{{ $slots.title ? '' : $props.get('title') }}</span>
+      @if($props.get('description'))
+      <span class="text-sm font-normal text-izzy-ink-soft">{{ $props.get('description') }}</span>
+      @end
+    </span>
+    <span aria-hidden="true" class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-izzy-ink-soft transition-transform duration-200 ease-out group-data-[izzy-open]/acc:rotate-180">
+      {{ svg('lucide:chevron-down', { class: 'size-4' }) }}
+    </span>
+  </summary>
+  <div data-izzy-part="content" class="overflow-hidden">
+    <div class="{{ $ui.cx('text-sm leading-relaxed text-izzy-ink-soft', appearance === 'plain' ? 'pb-4' : 'px-5 pb-5') }}">
+      {{{ await $slots.main() }}}
+    </div>
+  </div>
+</details>

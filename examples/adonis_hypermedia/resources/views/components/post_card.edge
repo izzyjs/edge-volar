@@ -1,0 +1,15 @@
+{{-- @ts
+  import type { Post } from '#controllers/posts_controller'
+
+  export interface Props {
+    post: Post
+    compact?: boolean
+  }
+--}}
+<article class="{{ compact ? 'post post--compact' : 'post' }}">
+  <h2>{{ post.title }}</h2>
+  @if(!compact)
+    <p>{{ post.excerpt }}</p>
+  @end
+  <small>{{ post.author.fullName }}</small>
+</article>

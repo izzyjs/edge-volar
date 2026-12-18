@@ -1,0 +1,89 @@
+{{--
+  Izzy UI · input
+  Props: label, hint, error, name, id, type (default text), size (sm|md|lg), value, placeholder, required, disabled, readonly,
+         iconStart, iconEnd, prefix, suffix, clearable, revealable (password), copyable, layout (stacked|inline)
+  Unknown attributes (wire:model, x-model, autocomplete, …) are passed to the <input>.
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-input', $caller, $context))
+@let(name = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, name))
+@let(hint = $props.get('hint'))
+@let(size = $props.get('size', 'md'))
+@let(type = $props.get('type', 'text'))
+@let(disabled = $ui.bool($props.get('disabled')))
+@let(clearable = $ui.bool($props.get('clearable')))
+@let(revealable = $ui.bool($props.get('revealable')) && type === 'password')
+@let(copyable = $ui.bool($props.get('copyable')))
+@let(tools = clearable || revealable || copyable)
+@let(describedBy = [hint ? id + '-hint' : null, error ? id + '-error' : null, $props.get('aria-describedby')].filter(Boolean).join(' '))
+@let(iconClass = size === 'lg' ? 'size-5' : size === 'sm' ? 'size-3.5' : 'size-4')
+@let(toolClass = $ui.cx('inline-flex shrink-0 items-center justify-center rounded-full text-izzy-ink-soft transition-colors duration-150 hover:bg-izzy-sunken hover:text-izzy-ink', size === 'sm' ? 'size-6' : 'size-7'))
+@let(addonClass = 'flex h-full shrink-0 items-center bg-izzy-sunken px-3 text-izzy-ink-soft')
+@ui.formField({ izzy: 'input', label: $props.get('label'), hint: hint, error: error, for: id, required: $props.get('required'), layout: $props.get('layout'), class: $props.get('class') })
+  @if(tools)
+  <izzy-field-tools>
+  @end
+  <div
+    data-izzy-part="box"
+    class="{{ $ui.cx(
+      'relative flex w-full min-w-0 items-center overflow-hidden rounded-izzy-control border-[1.5px] bg-izzy-surface text-izzy-ink transition-[border-color,outline-color] duration-150 ease-out',
+      'outline-0 outline-transparent focus-within:border-izzy-brand focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-izzy-brand/55',
+      error ? 'border-izzy-danger' : 'border-izzy-line hover:border-izzy-ink-soft/45',
+      disabled && 'cursor-not-allowed bg-izzy-sunken opacity-60 hover:border-izzy-line',
+      { sm: 'h-8 gap-1.5 text-[0.8125rem]', md: 'h-10 gap-2 text-sm', lg: 'h-12 gap-2.5 text-base' }[size] || 'h-10 gap-2 text-sm',
+      $props.get('prefix') ? 'ps-0' : (size === 'lg' ? 'ps-4' : size === 'sm' ? 'ps-2.5' : 'ps-3.5'),
+      $props.get('suffix') ? 'pe-0' : (tools ? 'pe-1.5' : (size === 'lg' ? 'pe-4' : size === 'sm' ? 'pe-2.5' : 'pe-3.5'))
+    ) }}"
+  >
+    @if($props.get('prefix'))
+    <span data-izzy-part="prefix" class="{{ addonClass }} border-e-[1.5px] border-izzy-line">{{ $props.get('prefix') }}</span>
+    @end
+    @if($props.get('iconStart'))
+    {{ svg($props.get('iconStart'), { class: iconClass + ' shrink-0 text-izzy-ink-soft', 'aria-hidden': 'true' }) }}
+    @end
+    <input
+      data-izzy-part="control"
+      {{ html.attrs({
+        id: id,
+        name: name,
+        type: type,
+        value: $props.get('value'),
+        placeholder: $props.get('placeholder'),
+        required: $ui.bool($props.get('required')),
+        disabled: disabled,
+        readonly: $ui.bool($props.get('readonly')),
+        'aria-invalid': error ? 'true' : null,
+        'aria-describedby': describedBy || null,
+      }) }}
+      class="h-full w-full min-w-0 flex-1 bg-transparent text-inherit outline-none placeholder:text-izzy-ink-soft/75 disabled:cursor-not-allowed [&::-webkit-search-cancel-button]:hidden"
+      {{ $props.except(['label', 'hint', 'error', 'name', 'id', 'type', 'size', 'value', 'placeholder', 'required', 'disabled', 'readonly', 'iconStart', 'iconEnd', 'prefix', 'suffix', 'clearable', 'revealable', 'copyable', 'layout', 'class', 'aria-describedby']).toAttrs() }}
+    />
+    @if(clearable)
+    <button type="button" data-izzy-part="clear" hidden aria-label="Clear" class="{{ toolClass }}">
+      {{ svg('lucide:circle-x', { class: 'size-4', 'aria-hidden': 'true' }) }}
+    </button>
+    @end
+    @if(revealable)
+    <button type="button" data-izzy-part="reveal" aria-pressed="false" aria-label="Show password" aria-controls="{{ id }}" class="{{ toolClass }} group/reveal">
+      {{ svg('lucide:eye', { class: 'size-4 group-aria-pressed/reveal:hidden', 'aria-hidden': 'true' }) }}
+      {{ svg('lucide:eye-off', { class: 'hidden size-4 group-aria-pressed/reveal:block', 'aria-hidden': 'true' }) }}
+    </button>
+    @end
+    @if(copyable)
+    <button type="button" data-izzy-part="copy" aria-label="Copy" class="{{ toolClass }} group/copy">
+      {{ svg('lucide:copy', { class: 'size-4 group-data-[izzy-copied]/copy:hidden', 'aria-hidden': 'true' }) }}
+      {{ svg('lucide:check', { class: 'hidden size-4 text-izzy-success-text group-data-[izzy-copied]/copy:block', 'aria-hidden': 'true' }) }}
+    </button>
+    <span data-izzy-part="status" role="status" class="sr-only"></span>
+    @end
+    @if($props.get('iconEnd'))
+    {{ svg($props.get('iconEnd'), { class: iconClass + ' shrink-0 text-izzy-ink-soft', 'aria-hidden': 'true' }) }}
+    @end
+    @if($props.get('suffix'))
+    <span data-izzy-part="suffix" class="{{ addonClass }} border-s-[1.5px] border-izzy-line">{{ $props.get('suffix') }}</span>
+    @end
+  </div>
+  @if(tools)
+  </izzy-field-tools>
+  @end
+@end

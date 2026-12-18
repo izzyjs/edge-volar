@@ -1,0 +1,20 @@
+{{--
+  Izzy UI · button-row
+  Joins buttons into one group (shared border, inner radii removed). Props: label (→ aria-label), orientation
+--}}
+<div
+  data-izzy="button-row"
+  role="group"
+  {{ html.attrs({ 'aria-label': $props.get('label') }) }}
+  class="{{ $ui.cx(
+    'inline-flex items-stretch isolate',
+    $props.get('orientation') === 'vertical'
+      ? 'flex-col [&>*]:rounded-none [&>*:first-child]:rounded-t-izzy-control [&>*:last-child]:rounded-b-izzy-control [&>*:not(:first-child)]:-mt-[1.5px]'
+      : '[&>*]:rounded-none [&>*:first-child]:rounded-s-full [&>*:last-child]:rounded-e-full [&>*:not(:first-child)]:-ms-[1.5px]',
+    '[&>*]:shadow-none [&>*:focus-visible]:z-10 [&>*:hover]:z-[1] [&>*]:active:scale-100',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['label', 'class', 'orientation']).toAttrs() }}
+>
+  {{{ $slots.main ? await $slots.main() : '' }}}
+</div>

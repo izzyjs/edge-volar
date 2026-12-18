@@ -1,0 +1,35 @@
+{{--
+  Izzy UI · menu.sub
+  Nested submenu: ArrowRight (or hover) opens it, ArrowLeft / Escape closes it. Props: label, icon, disabled
+  Slots: main (items of the submenu)
+--}}
+@let(disabled = $ui.bool($props.get('disabled')))
+<div role="none" data-izzy-part="sub" class="{{ $ui.cx('contents', $props.get('class')) }}" {{ $props.except(['label', 'icon', 'disabled', 'class']).toAttrs() }}>
+  <button
+    type="button"
+    role="menuitem"
+    data-izzy-part="sub-trigger"
+    tabindex="-1"
+    aria-haspopup="menu"
+    aria-expanded="false"
+    {{ html.attrs({ 'aria-disabled': disabled ? 'true' : null }) }}
+    class="group/item flex w-full min-h-9 cursor-default select-none items-center gap-2.5 rounded-[0.625rem] px-2.5 py-1.5 text-start text-sm text-izzy-ink outline-none transition-colors duration-100 focus:bg-izzy-sunken aria-expanded:bg-izzy-sunken aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+  >
+    @if($props.get('icon'))
+    {{ svg($props.get('icon'), { class: 'size-4 shrink-0 text-izzy-ink-soft', 'aria-hidden': 'true' }) }}
+    @end
+    <span class="min-w-0 flex-1 truncate">{{ $props.get('label') }}</span>
+    {{ svg('lucide:chevron-right', { class: 'size-4 shrink-0 text-izzy-ink-soft rtl:rotate-180', 'aria-hidden': 'true' }) }}
+  </button>
+  <div
+    role="menu"
+    data-izzy-part="sub-panel"
+    id="{{ $ui.id('izzy-submenu', $caller, $context) }}"
+    tabindex="-1"
+    hidden
+    aria-label="{{ $props.get('label') }}"
+    class="flex min-w-48 flex-col gap-0.5 rounded-[1rem] border-[1.5px] border-izzy-line bg-izzy-surface p-1.5 font-izzy text-sm text-izzy-ink shadow-izzy-overlay outline-none animate-izzy-pop"
+  >
+    {{{ await $slots.main() }}}
+  </div>
+</div>

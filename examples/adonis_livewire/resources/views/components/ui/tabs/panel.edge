@@ -1,0 +1,20 @@
+{{--
+  Izzy UI · tabs.panel
+  Content of one tab inside `tabs`. Props: value (matches an item value)
+  Slots: main
+--}}
+@let(tabsId = $context.tabsId || 'izzy-tabs')
+@let(value = String($props.get('value')))
+<div
+  role="tabpanel"
+  data-izzy-part="panel"
+  data-value="{{ value }}"
+  id="{{ tabsId }}-panel-{{ value }}"
+  aria-labelledby="{{ tabsId }}-tab-{{ value }}"
+  tabindex="0"
+  {{ html.attrs({ hidden: String($context.tabsValue) !== value }) }}
+  class="{{ $ui.cx('rounded-izzy-control font-izzy text-sm text-izzy-ink', $props.get('class')) }}"
+  {{ $props.except(['value', 'class']).toAttrs() }}
+>
+  {{{ await $slots.main() }}}
+</div>

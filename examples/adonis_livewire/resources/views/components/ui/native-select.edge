@@ -1,0 +1,48 @@
+{{--
+  Izzy UI · native-select
+  Styled native <select>. Props: label, hint, error, name, id, options ([{ value, label, disabled }] or strings),
+  placeholder (disabled first option), value, size, required, disabled, layout. Slots: main (raw <option>s when `options` is absent)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-native-select', $caller, $context))
+@let(name = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, name))
+@let(hint = $props.get('hint'))
+@let(size = $props.get('size', 'md'))
+@let(value = $props.get('value'))
+@let(options = $ui.options($props.get('options')))
+@let(describedBy = [hint ? id + '-hint' : null, error ? id + '-error' : null, $props.get('aria-describedby')].filter(Boolean).join(' '))
+@ui.formField({ izzy: 'native-select', label: $props.get('label'), hint: hint, error: error, for: id, required: $props.get('required'), layout: $props.get('layout'), class: $props.get('class') })
+  <div class="relative flex w-full items-center">
+    <select
+      data-izzy-part="control"
+      {{ html.attrs({
+        id: id,
+        name: name,
+        required: $ui.bool($props.get('required')),
+        disabled: $ui.bool($props.get('disabled')),
+        'aria-invalid': error ? 'true' : null,
+        'aria-describedby': describedBy || null,
+      }) }}
+      class="{{ $ui.cx(
+        'w-full min-w-0 cursor-pointer appearance-none rounded-izzy-control border-[1.5px] bg-izzy-surface text-izzy-ink transition-[border-color,outline-color] duration-150 ease-out',
+        'outline-0 outline-transparent focus-visible:border-izzy-brand focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-izzy-brand/55',
+        error ? 'border-izzy-danger' : 'border-izzy-line hover:border-izzy-ink-soft/45',
+        { sm: 'h-8 ps-2.5 pe-8 text-[0.8125rem]', md: 'h-10 ps-3.5 pe-10 text-sm', lg: 'h-12 ps-4 pe-11 text-base' }[size] || 'h-10 ps-3.5 pe-10 text-sm',
+        'disabled:cursor-not-allowed disabled:bg-izzy-sunken disabled:opacity-60'
+      ) }}"
+      {{ $props.except(['label', 'hint', 'error', 'name', 'id', 'options', 'placeholder', 'value', 'size', 'required', 'disabled', 'layout', 'class', 'aria-describedby']).toAttrs() }}
+    >
+      @if($props.get('placeholder'))
+      <option value="" disabled {{ html.attrs({ selected: value === undefined || value === null || value === '' }) }}>{{ $props.get('placeholder') }}</option>
+      @end
+      @if(options.length)
+      @each(option in options)
+      <option value="{{ option.value }}" {{ html.attrs({ disabled: Boolean(option.disabled), selected: $ui.includes(value, option.value) }) }}>{{ option.label }}</option>
+      @end
+      @else
+      {{{ $slots.main ? await $slots.main() : '' }}}
+      @end
+    </select>
+    {{ svg('lucide:chevrons-up-down', { class: $ui.cx('pointer-events-none absolute text-izzy-ink-soft', size === 'sm' ? 'end-2.5 size-3.5' : 'end-3.5 size-4'), 'aria-hidden': 'true' }) }}
+  </div>
+@end

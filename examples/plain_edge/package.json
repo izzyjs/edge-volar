@@ -1,0 +1,16 @@
+{
+  "name": "example-plain-edge",
+  "private": true,
+  "type": "module",
+  "description": "edge.js without AdonisJS: the language server core alone (@ts Props, @component, edge.js globals)",
+  "dependencies": {
+    "edge.js": "^6.5.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

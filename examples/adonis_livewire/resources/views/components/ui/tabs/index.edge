@@ -1,0 +1,69 @@
+{{--
+  Izzy UI · tabs
+  APG tabs (<izzy-tabs>, automatic activation). Props: items ([{ value, label, icon, badge, disabled }]), value (selected),
+         appearance (line|pill|boxed), orientation (horizontal|vertical), size (sm|md), name (submit the value in forms),
+         label (accessible name of the tab list)
+  Slots: main (tabs.panel children, matched by `value`)
+  `.value` + input/change events, so `wire:model` / `x-model` work on <izzy-tabs>.
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-tabs', $caller, $context))
+@let(items = $ui.options($props.get('items')))
+@let(value = $props.get('value') || (items.find((i) => !i.disabled) || {}).value || '')
+@let(appearance = $props.get('appearance', 'line'))
+@let(vertical = $props.get('orientation') === 'vertical')
+@let(size = $props.get('size', 'md'))
+@inject({ tabsId: id, tabsValue: value })
+<izzy-tabs
+  data-izzy="tabs"
+  {{ html.attrs({ id: id, value: value, name: $props.get('name'), orientation: vertical ? 'vertical' : null, 'data-appearance': appearance }) }}
+  class="{{ $ui.cx('block', vertical && 'flex items-start gap-6', $props.get('class')) }}"
+  {{ $props.except(['id', 'items', 'value', 'appearance', 'orientation', 'size', 'name', 'label', 'class']).toAttrs() }}
+>
+  <div
+    role="tablist"
+    {{ html.attrs({ 'aria-label': $props.get('label'), 'aria-orientation': vertical ? 'vertical' : 'horizontal' }) }}
+    class="{{ $ui.cx(
+      'relative flex',
+      vertical ? 'w-48 shrink-0 flex-col' : 'max-w-full overflow-x-auto',
+      appearance === 'line' && (vertical ? 'gap-0.5 border-s-[1.5px] border-izzy-line' : 'gap-1 border-b-[1.5px] border-izzy-line'),
+      appearance === 'pill' && 'gap-1',
+      appearance === 'boxed' && 'w-fit gap-1 rounded-full bg-izzy-sunken p-1',
+      appearance === 'boxed' && vertical && 'rounded-izzy-panel'
+    ) }}"
+  >
+    @each(item in items)
+    <button
+      type="button"
+      role="tab"
+      data-izzy-part="tab"
+      data-value="{{ item.value }}"
+      id="{{ id }}-tab-{{ item.value }}"
+      aria-controls="{{ id }}-panel-{{ item.value }}"
+      aria-selected="{{ item.value === value ? 'true' : 'false' }}"
+      tabindex="{{ item.value === value ? '0' : '-1' }}"
+      {{ html.attrs({ 'aria-disabled': item.disabled ? 'true' : null }) }}
+      class="{{ $ui.cx(
+        'relative inline-flex shrink-0 cursor-pointer select-none items-center gap-2 whitespace-nowrap font-izzy font-semibold transition-[color,background-color,box-shadow] duration-150 ease-out',
+        'aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+        size === 'sm' ? 'h-8 px-3 text-[0.8125rem]' : 'h-10 px-4 text-sm',
+        appearance === 'line' && 'text-izzy-ink-soft hover:text-izzy-ink aria-selected:text-izzy-ink after:absolute after:rounded-full after:bg-transparent after:transition-colors aria-selected:after:bg-izzy-brand',
+        appearance === 'line' && (vertical ? 'justify-start rounded-e-izzy-control after:-start-[1.5px] after:inset-y-1.5 after:w-[3px] hover:bg-izzy-sunken' : 'rounded-t-izzy-control after:inset-x-2 after:-bottom-[1.5px] after:h-[3px]'),
+        appearance === 'pill' && 'rounded-full text-izzy-ink-soft hover:bg-izzy-sunken hover:text-izzy-ink aria-selected:bg-izzy-brand-soft aria-selected:text-izzy-brand-text',
+        appearance === 'boxed' && 'rounded-full text-izzy-ink-soft hover:text-izzy-ink aria-selected:bg-izzy-surface aria-selected:text-izzy-ink aria-selected:shadow-izzy-raised',
+        vertical && appearance !== 'line' && 'justify-start'
+      ) }}"
+    >
+      @if(item.icon)
+      {{ svg(item.icon, { class: 'size-4 shrink-0', 'aria-hidden': 'true' }) }}
+      @end
+      {{ item.label }}
+      @if(item.badge !== undefined && item.badge !== null)
+      <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-izzy-sunken px-1.5 text-[0.6875rem] font-semibold text-izzy-ink-soft">{{ item.badge }}</span>
+      @end
+    </button>
+    @end
+  </div>
+  <div data-izzy-part="panels" class="{{ $ui.cx(vertical ? 'min-w-0 flex-1' : 'mt-4') }}">
+    {{{ await $slots.main() }}}
+  </div>
+</izzy-tabs>

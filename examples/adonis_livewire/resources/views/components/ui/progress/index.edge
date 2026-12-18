@@ -1,0 +1,44 @@
+{{--
+  Izzy UI · progress
+  Linear progress bar (role=progressbar). Props: value, max (100), label, showValue, indeterminate (or omit value),
+  tone (brand|success|warning|danger|info|neutral), size (sm|md|lg), valueText
+--}}
+@let(max = Number($props.get('max', 100)) || 100)
+@let(indeterminate = $ui.bool($props.get('indeterminate')) || $props.get('value') === undefined || $props.get('value') === null)
+@let(value = indeterminate ? 0 : Math.min(max, Math.max(0, Number($props.get('value')) || 0)))
+@let(percent = Math.round((value / max) * 100))
+@let(tone = $props.get('tone', 'brand'))
+@let(id = $props.get('id') || $ui.id('izzy-progress', $caller, $context))
+@let(fills = { brand: 'bg-izzy-brand', success: 'bg-izzy-success', warning: 'bg-izzy-warning', danger: 'bg-izzy-danger', info: 'bg-izzy-info', neutral: 'bg-izzy-ink-soft' })
+<div data-izzy="progress" class="{{ $ui.cx('flex flex-col gap-2 font-izzy', $props.get('class')) }}">
+  @if($props.get('label') || $ui.bool($props.get('showValue')))
+  <div class="flex items-center justify-between gap-3 text-sm">
+    @if($props.get('label'))
+    <span id="{{ id }}-label" class="font-semibold text-izzy-ink">{{ $props.get('label') }}</span>
+    @end
+    @if($ui.bool($props.get('showValue')) && !indeterminate)
+    <span class="ms-auto tabular-nums text-izzy-ink-soft">{{ $props.get('valueText') || percent + '%' }}</span>
+    @end
+  </div>
+  @end
+  <div
+    role="progressbar"
+    {{ html.attrs({
+      id: id,
+      'aria-labelledby': $props.get('label') ? id + '-label' : null,
+      'aria-valuemin': '0',
+      'aria-valuemax': String(max),
+      'aria-valuenow': indeterminate ? null : String(value),
+      'aria-valuetext': $props.get('valueText') || null,
+      'aria-busy': indeterminate ? 'true' : null,
+    }) }}
+    class="{{ $ui.cx('relative w-full overflow-hidden rounded-full bg-izzy-sunken', { sm: 'h-1.5', md: 'h-2.5', lg: 'h-3.5' }[$props.get('size', 'md')] || 'h-2.5') }}"
+    {{ $props.except(['value', 'max', 'label', 'showValue', 'indeterminate', 'tone', 'size', 'valueText', 'class', 'id']).toAttrs() }}
+  >
+    @if(indeterminate)
+    <span data-izzy-part="bar" class="{{ $ui.cx('absolute inset-y-0 w-2/5 rounded-full animate-izzy-indeterminate motion-reduce:w-full motion-reduce:animate-pulse', fills[tone] || fills.brand) }}"></span>
+    @else
+    <span data-izzy-part="bar" style="width: {{ percent }}%" class="{{ $ui.cx('block h-full rounded-full transition-[width] duration-500 ease-out', fills[tone] || fills.brand) }}"></span>
+    @end
+  </div>
+</div>

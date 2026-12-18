@@ -1,0 +1,82 @@
+{{--
+  Izzy UI · pagination
+  Props: page, total (items) + perPage, or lastPage; baseUrl (links `?page=n`, other query params kept), pageName,
+         paginator (AdonisJS Lucid paginator: currentPage, lastPage, total, perPage, getUrl(n)),
+         wire (Livewire mode: buttons with wire:click="<method>(n)", `true` → gotoPage), simple (prev/next + "Page x of y"),
+         siblings (pages around the current one), label, previousLabel, nextLabel, size (sm|md), summary (show "Showing a–b of n")
+--}}
+@let(paginator = $props.get('paginator'))
+@let(perPage = Number(paginator ? paginator.perPage : $props.get('perPage', 15)) || 15)
+@let(total = paginator ? Number(paginator.total) : ($props.has('total') ? Number($props.get('total')) : null))
+@let(lastPage = Math.max(1, Number(paginator ? paginator.lastPage : ($props.get('lastPage') || (total !== null ? Math.ceil(total / perPage) : 1))) || 1))
+@let(page = Math.min(Math.max(1, Number(paginator ? paginator.currentPage : $props.get('page', 1)) || 1), lastPage))
+@let(wire = $props.get('wire'))
+@let(wireMethod = wire === true || wire === 'true' || wire === '' ? 'gotoPage' : wire)
+@let(pageName = $props.get('pageName', 'page'))
+@let(urlFor = (n) => paginator && paginator.getUrl ? paginator.getUrl(n) : $ui.pageUrl($props.get('baseUrl', ''), n, pageName))
+@let(size = $props.get('size', 'md'))
+@let(cell = size === 'sm' ? 'h-8 min-w-8 px-2 text-[0.8125rem]' : 'h-10 min-w-10 px-3 text-sm')
+@let(itemClass = 'inline-flex items-center justify-center gap-1.5 rounded-full font-izzy font-semibold no-underline transition-colors duration-150 ' + cell)
+@let(idle = 'text-izzy-ink hover:bg-izzy-sunken')
+@let(disabledClass = 'pointer-events-none text-izzy-ink-soft opacity-50')
+<nav
+  data-izzy="pagination"
+  aria-label="{{ $props.get('label', 'Pagination') }}"
+  class="{{ $ui.cx('flex flex-wrap items-center gap-x-4 gap-y-2 font-izzy', $props.get('summary') ? 'justify-between' : '', $props.get('class')) }}"
+  {{ $props.except(['page', 'total', 'perPage', 'lastPage', 'baseUrl', 'pageName', 'paginator', 'wire', 'simple', 'siblings', 'label', 'previousLabel', 'nextLabel', 'size', 'summary', 'class']).toAttrs() }}
+>
+  @if($ui.bool($props.get('summary')) && total !== null)
+  <p class="text-sm text-izzy-ink-soft">
+    Showing <span class="font-semibold text-izzy-ink">{{ total ? (page - 1) * perPage + 1 : 0 }}</span>–<span class="font-semibold text-izzy-ink">{{ Math.min(page * perPage, total) }}</span> of <span class="font-semibold text-izzy-ink">{{ total }}</span>
+  </p>
+  @end
+  <ul class="flex flex-wrap items-center gap-1">
+    <li>
+      @if(page <= 1)
+      <span aria-disabled="true" class="{{ itemClass }} {{ disabledClass }}">
+        {{ svg('lucide:chevron-left', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}<span class="max-sm:sr-only">{{ $props.get('previousLabel', 'Previous') }}</span>
+      </span>
+      @elseif(wireMethod)
+      <button type="button" data-izzy-part="previous" wire:click="{{ wireMethod }}({{ page - 1 }})" class="{{ itemClass }} {{ idle }}">
+        {{ svg('lucide:chevron-left', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}<span class="max-sm:sr-only">{{ $props.get('previousLabel', 'Previous') }}</span>
+      </button>
+      @else
+      <a href="{{ urlFor(page - 1) }}" data-izzy-part="previous" rel="prev" class="{{ itemClass }} {{ idle }}">
+        {{ svg('lucide:chevron-left', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}<span class="max-sm:sr-only">{{ $props.get('previousLabel', 'Previous') }}</span>
+      </a>
+      @end
+    </li>
+    @if($ui.bool($props.get('simple')))
+    <li class="px-2 text-sm text-izzy-ink-soft">Page <span class="font-semibold text-izzy-ink">{{ page }}</span> of <span class="font-semibold text-izzy-ink">{{ lastPage }}</span></li>
+    @else
+    @each(n in $ui.pages(page, lastPage, Number($props.get('siblings', 1))))
+    <li>
+      @if(n === null)
+      <span aria-hidden="true" class="{{ itemClass }} text-izzy-ink-soft">…</span>
+      @elseif(n === page)
+      <span aria-current="page" class="{{ itemClass }} bg-izzy-brand-solid text-izzy-brand-ink shadow-izzy-raised">{{ n }}</span>
+      @elseif(wireMethod)
+      <button type="button" wire:click="{{ wireMethod }}({{ n }})" aria-label="Page {{ n }}" class="{{ itemClass }} {{ idle }}">{{ n }}</button>
+      @else
+      <a href="{{ urlFor(n) }}" aria-label="Page {{ n }}" class="{{ itemClass }} {{ idle }}">{{ n }}</a>
+      @end
+    </li>
+    @end
+    @end
+    <li>
+      @if(page >= lastPage)
+      <span aria-disabled="true" class="{{ itemClass }} {{ disabledClass }}">
+        <span class="max-sm:sr-only">{{ $props.get('nextLabel', 'Next') }}</span>{{ svg('lucide:chevron-right', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}
+      </span>
+      @elseif(wireMethod)
+      <button type="button" data-izzy-part="next" wire:click="{{ wireMethod }}({{ page + 1 }})" class="{{ itemClass }} {{ idle }}">
+        <span class="max-sm:sr-only">{{ $props.get('nextLabel', 'Next') }}</span>{{ svg('lucide:chevron-right', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}
+      </button>
+      @else
+      <a href="{{ urlFor(page + 1) }}" data-izzy-part="next" rel="next" class="{{ itemClass }} {{ idle }}">
+        <span class="max-sm:sr-only">{{ $props.get('nextLabel', 'Next') }}</span>{{ svg('lucide:chevron-right', { class: 'size-4 rtl:rotate-180', 'aria-hidden': 'true' }) }}
+      </a>
+      @end
+    </li>
+  </ul>
+</nav>

@@ -1,0 +1,38 @@
+{{--
+  Izzy UI · card
+  Props: id, title, description, padding (none|sm|md|lg), as (section|article|div), headingLevel (default 3)
+  Slots: header (replaces title block), main, footer
+--}}
+@let(tag = ['section', 'article', 'div'].includes($props.get('as')) ? $props.get('as') : 'section')
+@let(padding = $props.get('padding', 'md'))
+@let(pad = { none: 'p-0', sm: 'p-4', md: 'p-6', lg: 'p-8' }[padding] || 'p-6')
+@let(padX = { none: 'px-0', sm: 'px-4', md: 'px-6', lg: 'px-8' }[padding] || 'px-6')
+@let(titleId = $props.get('title') ? ($props.get('id') ? $props.get('id') + '-title' : $ui.id('izzy-card-title', $caller, $context)) : null)
+@let(level = $props.get('headingLevel', 3))
+<{{ tag }}
+  data-izzy="card"
+  {{ html.attrs({ 'aria-labelledby': tag !== 'div' && titleId ? titleId : null }) }}
+  class="{{ $ui.cx('flex flex-col rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface font-izzy text-izzy-ink shadow-izzy-raised', $props.get('class')) }}"
+  {{ $props.except(['title', 'description', 'padding', 'as', 'class', 'headingLevel']).toAttrs() }}
+>
+  @if($slots.header)
+  <header data-izzy-part="header" class="{{ $ui.cx(pad, 'pb-0') }}">{{{ await $slots.header() }}}</header>
+  @elseif($props.get('title') || $props.get('description'))
+  <header data-izzy-part="header" class="{{ $ui.cx(pad, 'flex flex-col gap-1 pb-0') }}">
+    @if($props.get('title'))
+    <h{{ level }} id="{{ titleId }}" data-izzy-part="title" class="text-base font-semibold leading-6 tracking-[-0.01em] text-izzy-ink">{{ $props.get('title') }}</h{{ level }}>
+    @end
+    @if($props.get('description'))
+    <p data-izzy-part="description" class="text-sm leading-5 text-izzy-ink-soft">{{ $props.get('description') }}</p>
+    @end
+  </header>
+  @end
+  <div data-izzy-part="body" class="{{ $ui.cx('flex-1', pad) }}">
+    {{{ $slots.main ? await $slots.main() : '' }}}
+  </div>
+  @if($slots.footer)
+  <footer data-izzy-part="footer" class="{{ $ui.cx('flex flex-wrap items-center gap-2 border-t-[1.5px] border-izzy-line py-4', padX) }}">
+    {{{ await $slots.footer() }}}
+  </footer>
+  @end
+</{{ tag }}>

@@ -1,0 +1,34 @@
+{{--
+  Izzy UI · menu
+  Menu button (<izzy-menu>). Props: placement (bottom-start…), label (accessible name of the menu), width (Tailwind class),
+         trigger (text for the default trigger button), icon, tone, appearance, size (default trigger button)
+  Slots: trigger (custom trigger: any button / link), main (menu.item, menu.check, menu.radioGroup, menu.label,
+         menu.divider, menu.sub)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-menu', $caller, $context))
+<izzy-menu
+  data-izzy="menu"
+  {{ html.attrs({ id: id, placement: $props.get('placement', 'bottom-start') }) }}
+  class="{{ $ui.cx('relative inline-block max-w-full', $props.get('class')) }}"
+  {{ $props.except(['id', 'placement', 'label', 'width', 'trigger', 'icon', 'tone', 'appearance', 'size', 'class']).toAttrs() }}
+>
+  <span data-izzy-part="trigger" class="inline-flex max-w-full">
+    @if($slots.trigger)
+    {{{ await $slots.trigger() }}}
+    @else
+    @ui.button({ id: id + '-trigger', tone: $props.get('tone', 'neutral'), appearance: $props.get('appearance', 'outline'), size: $props.get('size', 'md'), iconStart: $props.get('icon'), iconEnd: $props.get('trigger') ? 'lucide:chevron-down' : null, iconOnly: !$props.get('trigger'), 'aria-label': $props.get('trigger') ? null : ($props.get('label') || 'Open menu') })
+      {{ $props.get('trigger', '') }}
+    @end
+    @end
+  </span>
+  <div
+    role="menu"
+    data-izzy-part="panel"
+    tabindex="-1"
+    hidden
+    {{ html.attrs({ id: id + '-panel', 'aria-label': $props.get('label') }) }}
+    class="{{ $ui.cx('flex min-w-52 flex-col gap-0.5 rounded-[1rem] border-[1.5px] border-izzy-line bg-izzy-surface p-1.5 font-izzy text-sm text-izzy-ink shadow-izzy-overlay outline-none animate-izzy-pop', $props.get('width')) }}"
+  >
+    {{{ await $slots.main() }}}
+  </div>
+</izzy-menu>

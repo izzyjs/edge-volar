@@ -1,0 +1,26 @@
+{{--
+  Izzy UI · skeleton
+  Loading placeholder with a shimmer (static when reduced motion is requested). Props: shape (line|block|circle),
+  lines (number of text lines for shape="line"), width / height (Tailwind classes), label (screen-reader text)
+--}}
+@let(shape = $props.get('shape', 'line'))
+@let(lines = Math.max(1, Number($props.get('lines', 1)) || 1))
+@let(base = 'relative overflow-hidden bg-izzy-sunken before:absolute before:inset-0 before:-translate-x-full before:bg-gradient-to-r before:from-transparent before:via-izzy-surface/70 before:to-transparent before:animate-izzy-shimmer motion-reduce:before:hidden')
+<div
+  data-izzy="skeleton"
+  role="status"
+  aria-live="polite"
+  class="{{ $ui.cx(shape === 'line' ? 'flex w-full flex-col gap-2.5' : 'inline-block', $props.get('class')) }}"
+  {{ $props.except(['shape', 'lines', 'width', 'height', 'label', 'class']).toAttrs() }}
+>
+  @if(shape === 'circle')
+  <span aria-hidden="true" class="{{ $ui.cx(base, 'block rounded-full', $props.get('width', 'size-10')) }}"></span>
+  @elseif(shape === 'block')
+  <span aria-hidden="true" class="{{ $ui.cx(base, 'block rounded-izzy-panel', $props.get('width', 'w-full'), $props.get('height', 'h-32')) }}"></span>
+  @else
+  @each(index in Array.from({ length: lines }, (_, i) => i))
+  <span aria-hidden="true" class="{{ $ui.cx(base, 'block h-3 rounded-full', lines > 1 && index === lines - 1 ? 'w-3/5' : $props.get('width', 'w-full')) }}"></span>
+  @end
+  @end
+  <span class="sr-only">{{ $props.get('label', 'Loading…') }}</span>
+</div>

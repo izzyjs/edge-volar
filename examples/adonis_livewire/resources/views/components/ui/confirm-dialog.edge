@@ -1,0 +1,50 @@
+{{--
+  Izzy UI · confirm-dialog
+  Confirmation preset (role=alertdialog). Props: id, title, message, confirmLabel, cancelLabel, tone (danger|brand…),
+         icon, persistent, open. Unknown attributes (wire:click, x-on:click, form, type…) go to the confirm button.
+  Slots: main (extra content), confirm (replaces the confirm button, e.g. a <form> with a submit button)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-confirm', $caller, $context))
+@let(tone = $props.get('tone', 'danger'))
+@let(icon = $props.get('icon', tone === 'danger' ? 'lucide:triangle-alert' : 'lucide:circle-help'))
+@let(iconTones = { danger: 'bg-izzy-danger-soft text-izzy-danger-text', warning: 'bg-izzy-warning-soft text-izzy-warning-text', success: 'bg-izzy-success-soft text-izzy-success-text', info: 'bg-izzy-info-soft text-izzy-info-text', brand: 'bg-izzy-brand-soft text-izzy-brand-text', neutral: 'bg-izzy-sunken text-izzy-ink' })
+@let(body = (await $slots.main()).trim())
+<izzy-dialog data-izzy="confirm-dialog" {{ html.attrs({ id: id, persistent: $ui.bool($props.get('persistent')), open: $ui.bool($props.get('open')), variant: 'modal' }) }}>
+  <dialog
+    data-izzy-part="dialog"
+    data-izzy-variant="modal"
+    role="alertdialog"
+    aria-labelledby="{{ id }}-title"
+    {{ html.attrs({ 'aria-describedby': $props.get('message') ? id + '-message' : null }) }}
+    class="m-auto w-[calc(100%-2rem)] max-w-md overflow-visible"
+  >
+    <div data-izzy-part="panel" class="{{ $ui.cx('flex flex-col gap-5 rounded-izzy-panel border-[1.5px] border-izzy-line bg-izzy-surface p-6 font-izzy text-izzy-ink shadow-izzy-overlay', $props.get('class')) }}">
+      <div class="flex items-start gap-4">
+        <span class="{{ $ui.cx('inline-flex size-11 shrink-0 items-center justify-center rounded-full', iconTones[tone] || iconTones.neutral) }}">
+          {{ svg(icon, { class: 'size-5', 'aria-hidden': 'true' }) }}
+        </span>
+        <div class="flex min-w-0 flex-col gap-1.5 pt-1">
+          <h2 id="{{ id }}-title" class="text-lg font-semibold leading-snug text-izzy-ink">{{ $props.get('title', 'Are you sure?') }}</h2>
+          @if($props.get('message'))
+          <p id="{{ id }}-message" class="text-sm leading-relaxed text-izzy-ink-soft">{{ $props.get('message') }}</p>
+          @end
+          @if(body)
+          <div class="text-sm text-izzy-ink">{{{ body }}}</div>
+          @end
+        </div>
+      </div>
+      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        @ui.button({ appearance: 'outline', 'data-izzy-part': 'close', autofocus: true })
+          {{ $props.get('cancelLabel', 'Cancel') }}
+        @end
+        @if($slots.confirm)
+        {{{ await $slots.confirm() }}}
+        @else
+        @ui.button(Object.assign({ tone: tone, 'data-izzy-part': 'confirm', 'data-izzy-close': id }, $props.except(['id', 'title', 'message', 'confirmLabel', 'cancelLabel', 'tone', 'icon', 'persistent', 'open', 'class']).all()))
+          {{ $props.get('confirmLabel', 'Confirm') }}
+        @end
+        @end
+      </div>
+    </div>
+  </dialog>
+</izzy-dialog>

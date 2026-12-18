@@ -1,0 +1,96 @@
+{{--
+  Izzy UI · button
+  Props: tone (neutral|brand|danger|success|warning|info), appearance (solid|soft|outline|plain), size (sm|md|lg),
+         iconStart, iconEnd, iconOnly, loading, disabled, block, href (renders <a>), type, shortcut
+  Slots: main
+--}}
+@let(tone = $props.get('tone', 'neutral'))
+@let(appearance = $props.get('appearance', 'solid'))
+@let(size = $props.get('size', 'md'))
+@let(loading = $ui.bool($props.get('loading')))
+@let(disabled = $ui.bool($props.get('disabled')))
+@let(iconOnly = $ui.bool($props.get('iconOnly')))
+@let(href = $props.get('href'))
+@let(tag = href ? 'a' : 'button')
+@let(tones = {
+  solid: {
+    neutral: 'bg-izzy-ink text-izzy-canvas hover:bg-izzy-ink/85',
+    brand: 'bg-izzy-brand-solid text-izzy-brand-ink hover:brightness-110',
+    danger: 'bg-izzy-danger-solid text-izzy-danger-ink hover:brightness-110',
+    success: 'bg-izzy-success-solid text-izzy-success-ink hover:brightness-110',
+    warning: 'bg-izzy-warning-solid text-izzy-warning-ink hover:brightness-105',
+    info: 'bg-izzy-info-solid text-izzy-info-ink hover:brightness-110',
+  },
+  soft: {
+    neutral: 'bg-izzy-sunken text-izzy-ink hover:bg-izzy-line/70',
+    brand: 'bg-izzy-brand-soft text-izzy-brand-text hover:bg-izzy-brand/20',
+    danger: 'bg-izzy-danger-soft text-izzy-danger-text hover:bg-izzy-danger/20',
+    success: 'bg-izzy-success-soft text-izzy-success-text hover:bg-izzy-success/20',
+    warning: 'bg-izzy-warning-soft text-izzy-warning-text hover:bg-izzy-warning/25',
+    info: 'bg-izzy-info-soft text-izzy-info-text hover:bg-izzy-info/20',
+  },
+  outline: {
+    neutral: 'border-izzy-line bg-izzy-surface text-izzy-ink hover:border-izzy-ink-soft/50 hover:bg-izzy-sunken',
+    brand: 'border-izzy-brand bg-izzy-surface text-izzy-brand-text hover:bg-izzy-brand-soft',
+    danger: 'border-izzy-danger bg-izzy-surface text-izzy-danger-text hover:bg-izzy-danger-soft',
+    success: 'border-izzy-success bg-izzy-surface text-izzy-success-text hover:bg-izzy-success-soft',
+    warning: 'border-izzy-warning bg-izzy-surface text-izzy-warning-text hover:bg-izzy-warning-soft',
+    info: 'border-izzy-info bg-izzy-surface text-izzy-info-text hover:bg-izzy-info-soft',
+  },
+  plain: {
+    neutral: 'text-izzy-ink hover:bg-izzy-sunken',
+    brand: 'text-izzy-brand-text hover:bg-izzy-brand-soft',
+    danger: 'text-izzy-danger-text hover:bg-izzy-danger-soft',
+    success: 'text-izzy-success-text hover:bg-izzy-success-soft',
+    warning: 'text-izzy-warning-text hover:bg-izzy-warning-soft',
+    info: 'text-izzy-info-text hover:bg-izzy-info-soft',
+  },
+})
+@let(sizes = {
+  sm: iconOnly ? 'size-8' : 'h-8 gap-1.5 px-3.5 text-[0.8125rem]',
+  md: iconOnly ? 'size-10' : 'h-10 gap-2 px-5 text-sm',
+  lg: iconOnly ? 'size-12' : 'h-12 gap-2.5 px-6 text-base',
+})
+@let(iconClass = { sm: 'size-3.5', md: 'size-4', lg: 'size-5' }[size] || 'size-4')
+@let(classes = $ui.cx(
+  'relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-full border-[1.5px] border-transparent font-izzy font-semibold leading-none no-underline',
+  'transition-[color,background-color,border-color,filter,transform,box-shadow] duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100',
+  'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
+  appearance === 'solid' && 'shadow-izzy-raised',
+  (tones[appearance] || tones.solid)[tone] || (tones[appearance] || tones.solid).neutral,
+  sizes[size] || sizes.md,
+  iconOnly && 'px-0',
+  $ui.bool($props.get('block')) && 'flex w-full',
+  $props.get('class')
+))
+<{{ tag }}
+  data-izzy="button"
+  {{ html.attrs({
+    'data-izzy-tone': tone,
+    'data-izzy-appearance': appearance,
+    type: tag === 'button' ? $props.get('type', 'button') : null,
+    href: href && !disabled ? href : null,
+    role: tag === 'a' && disabled ? 'link' : null,
+    disabled: tag === 'button' && (disabled || loading),
+    'aria-disabled': tag === 'a' && (disabled || loading) ? 'true' : null,
+    'aria-busy': loading ? 'true' : null,
+  }) }}
+  class="{{ classes }}"
+  {{ $props.except(['tone', 'appearance', 'size', 'loading', 'disabled', 'iconOnly', 'iconStart', 'iconEnd', 'href', 'type', 'block', 'class', 'shortcut']).toAttrs() }}
+>
+  @if(loading)
+  <svg data-izzy-part="spinner" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="{{ iconClass }} shrink-0 animate-spin">
+    <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.25" stroke-width="3"></circle>
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
+  </svg>
+  @elseif($props.get('iconStart'))
+  {{ svg($props.get('iconStart'), { class: iconClass + ' shrink-0', 'aria-hidden': 'true', 'data-izzy-part': 'icon-start' }) }}
+  @end
+  {{{ $slots.main ? await $slots.main() : '' }}}
+  @if($props.get('shortcut'))
+  <kbd data-izzy-part="shortcut" class="ms-1 hidden font-izzy text-[0.75em] font-semibold opacity-80 sm:inline">{{ $props.get('shortcut') }}</kbd>
+  @end
+  @if($props.get('iconEnd'))
+  {{ svg($props.get('iconEnd'), { class: iconClass + ' shrink-0', 'aria-hidden': 'true', 'data-izzy-part': 'icon-end' }) }}
+  @end
+</{{ tag }}>

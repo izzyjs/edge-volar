@@ -1,0 +1,18 @@
+{{--
+  Izzy UI · menu.radioGroup
+  Group of menu.radio items (only one checked). Props: label (visible group label + accessible name)
+  Slots: main (menu.radio items)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-menu-group', $caller, $context))
+<div
+  role="group"
+  data-izzy-part="radio-group"
+  {{ html.attrs({ 'aria-labelledby': $props.get('label') ? id + '-label' : null }) }}
+  class="{{ $ui.cx('flex flex-col gap-0.5', $props.get('class')) }}"
+  {{ $props.except(['id', 'label', 'class']).toAttrs() }}
+>
+  @if($props.get('label'))
+  <div role="presentation" id="{{ id }}-label" class="px-2.5 pb-1 pt-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-izzy-ink-soft">{{ $props.get('label') }}</div>
+  @end
+  {{{ await $slots.main() }}}
+</div>

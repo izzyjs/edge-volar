@@ -1,0 +1,25 @@
+{{--
+  Izzy UI · breadcrumb.item
+  Props: href, icon, label (or main slot), current (marks the current page: aria-current="page")
+--}}
+@let(current = $ui.bool($props.get('current')))
+@let(separator = $props.get('separator') || $context.breadcrumbSeparator || 'lucide:chevron-right')
+@let(href = $props.get('href'))
+<li data-izzy-part="item" class="{{ $ui.cx('group/crumb inline-flex min-w-0 items-center gap-1.5', $props.get('class')) }}">
+  {{ svg(separator, { class: 'size-3.5 shrink-0 text-izzy-ink-soft/70 group-first/crumb:hidden rtl:rotate-180', 'aria-hidden': 'true' }) }}
+  @if(href && !current)
+  <a href="{{ href }}" class="inline-flex min-w-0 items-center gap-1.5 rounded-md text-izzy-ink-soft no-underline transition-colors hover:text-izzy-ink" {{ $props.except(['href', 'icon', 'label', 'current', 'separator', 'class']).toAttrs() }}>
+    @if($props.get('icon'))
+    {{ svg($props.get('icon'), { class: 'size-4 shrink-0', 'aria-hidden': 'true' }) }}
+    @end
+    <span class="truncate">{{ $props.get('label') ?? '' }}{{{ await $slots.main() }}}</span>
+  </a>
+  @else
+  <span {{ html.attrs({ 'aria-current': current ? 'page' : null }) }} class="{{ $ui.cx('inline-flex min-w-0 items-center gap-1.5', current ? 'font-semibold text-izzy-ink' : 'text-izzy-ink-soft') }}" {{ $props.except(['href', 'icon', 'label', 'current', 'separator', 'class']).toAttrs() }}>
+    @if($props.get('icon'))
+    {{ svg($props.get('icon'), { class: 'size-4 shrink-0', 'aria-hidden': 'true' }) }}
+    @end
+    <span class="truncate">{{ $props.get('label') ?? '' }}{{{ await $slots.main() }}}</span>
+  </span>
+  @end
+</li>

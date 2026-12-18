@@ -1,17 +1,15 @@
 {
   "name": "edge-volar-monorepo",
   "private": true,
-  "type": "module",
   "license": "MIT",
-  "engines": {
-    "node": ">=24.0.0"
-  },
   "workspaces": [
     "packages/*",
     "examples/*"
   ],
+  "type": "module",
   "scripts": {
     "build": "npm run build -w edge-volar && npm run build -w edge-volar-lsp -w edge-volar-adonis && npm run build -w vscode-edge-volar",
+    "setup:examples": "npm run build && node --import=@poppinss/ts-exec bin/setup_examples.ts",
     "test": "node --conditions=source --import=@poppinss/ts-exec --enable-source-maps bin/test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
@@ -33,5 +31,8 @@
     "release-it": "^21.3.0",
     "tsup": "^9.0.0",
     "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

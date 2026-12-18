@@ -1,0 +1,58 @@
+{{--
+  Izzy UI · switch
+  A checkbox input with role="switch" (so wire:model and forms work natively).
+  Props: label, hint, error, name, id, value, checked, disabled, required, labelPosition (end|start), size (sm|md)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-switch', $caller, $context))
+@let(name = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, name))
+@let(hint = $props.get('hint'))
+@let(start = $props.get('labelPosition') === 'start')
+@let(small = $props.get('size') === 'sm')
+@let(describedBy = [hint ? id + '-hint' : null, error ? id + '-error' : null, $props.get('aria-describedby')].filter(Boolean).join(' '))
+<div
+  data-izzy="switch"
+  {{ html.attrs({ 'data-izzy-invalid': Boolean(error) }) }}
+  class="{{ $ui.cx('flex items-start gap-3 font-izzy', start && 'flex-row-reverse justify-between', $props.get('class')) }}"
+>
+  <span class="{{ $ui.cx('relative flex shrink-0', small ? 'h-5 w-8' : 'mt-px h-6 w-10') }}">
+    <input
+      type="checkbox"
+      role="switch"
+      data-izzy-part="control"
+      {{ html.attrs({
+        id: id,
+        name: name,
+        value: $props.get('value'),
+        checked: $ui.bool($props.get('checked')),
+        disabled: $ui.bool($props.get('disabled')),
+        required: $ui.bool($props.get('required')),
+        'aria-invalid': error ? 'true' : null,
+        'aria-describedby': describedBy || null,
+      }) }}
+      class="{{ $ui.cx(
+        'peer absolute inset-0 size-full cursor-pointer appearance-none rounded-full border-[1.5px] transition-[background-color,border-color] duration-150 ease-out',
+        error ? 'border-izzy-danger bg-izzy-danger-soft' : 'border-transparent bg-izzy-ink-soft/35 hover:bg-izzy-ink-soft/50',
+        'checked:border-transparent checked:bg-izzy-brand-solid checked:hover:bg-izzy-brand-solid disabled:cursor-not-allowed disabled:opacity-50'
+      ) }}"
+      {{ $props.except(['label', 'hint', 'error', 'name', 'id', 'value', 'checked', 'disabled', 'required', 'labelPosition', 'size', 'class', 'aria-describedby']).toAttrs() }}
+    />
+    <span aria-hidden="true" data-izzy-part="thumb" class="{{ $ui.cx(
+      'pointer-events-none absolute top-1/2 start-[3px] -translate-y-1/2 rounded-full bg-white shadow-[0_1px_3px_oklch(0.3_0.04_50/0.3)] transition-transform duration-200 ease-[cubic-bezier(0.3,1.4,0.5,1)] motion-reduce:transition-none',
+      small ? 'size-3.5 peer-checked:translate-x-3 rtl:peer-checked:-translate-x-3' : 'size-[1.125rem] peer-checked:translate-x-4 rtl:peer-checked:-translate-x-4'
+    ) }}"></span>
+  </span>
+  @if($props.get('label') || hint || error)
+  <div class="flex min-w-0 flex-col gap-0.5">
+    @if($props.get('label'))
+    <label for="{{ id }}" data-izzy-part="label" class="{{ $ui.cx('cursor-pointer text-sm font-semibold text-izzy-ink', small ? 'leading-5' : 'leading-[1.625rem]', $ui.bool($props.get('disabled')) && 'cursor-not-allowed opacity-55') }}">{{ $props.get('label') }}</label>
+    @end
+    @if(hint)
+    <p id="{{ id }}-hint" data-izzy-part="hint" class="text-[0.8125rem] leading-5 text-izzy-ink-soft">{{ hint }}</p>
+    @end
+    @if(error)
+    <p id="{{ id }}-error" data-izzy-part="error" class="text-[0.8125rem] font-medium leading-5 text-izzy-danger-text">{{ error }}</p>
+    @end
+  </div>
+  @end
+</div>

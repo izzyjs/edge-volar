@@ -1,0 +1,56 @@
+{{--
+  Izzy UI · textarea
+  Props: label, hint, error, name, id, rows (default 4), autosize, maxRows, counter (needs maxlength), value, placeholder,
+         required, disabled, readonly, layout
+  Slots: main (initial value, used when `value` is absent)
+--}}
+@let(id = $props.get('id') || $ui.id('izzy-textarea', $caller, $context))
+@let(name = $props.get('name'))
+@let(error = $props.has('error') ? $props.get('error') : $ui.fieldError({ flashMessages: flashMessages }, name))
+@let(hint = $props.get('hint'))
+@let(disabled = $ui.bool($props.get('disabled')))
+@let(autosize = $ui.bool($props.get('autosize')))
+@let(counter = $ui.bool($props.get('counter')))
+@let(maxlength = $props.get('maxlength'))
+@let(initial = $props.has('value') ? String($props.get('value') ?? '') : ($slots.main ? (await $slots.main()).trim() : ''))
+@let(describedBy = [hint ? id + '-hint' : null, error ? id + '-error' : null, counter ? id + '-counter' : null, $props.get('aria-describedby')].filter(Boolean).join(' '))
+@ui.formField({ izzy: 'textarea', label: $props.get('label'), hint: hint, error: error, for: id, required: $props.get('required'), layout: $props.get('layout'), class: $props.get('class') })
+  @if(autosize || counter)
+  <izzy-autosize {{ html.attrs({ 'max-rows': $props.get('maxRows'), 'data-izzy-grow': autosize ? null : 'false' }) }}>
+  @end
+  <textarea
+    data-izzy-part="control"
+    {{ html.attrs({
+      id: id,
+      name: name,
+      rows: String($props.get('rows', 4)),
+      placeholder: $props.get('placeholder'),
+      required: $ui.bool($props.get('required')),
+      disabled: disabled,
+      readonly: $ui.bool($props.get('readonly')),
+      maxlength: maxlength ? String(maxlength) : null,
+      'aria-invalid': error ? 'true' : null,
+      'aria-describedby': describedBy || null,
+    }) }}
+    class="{{ $ui.cx(
+      'block w-full min-w-0 rounded-izzy-control border-[1.5px] bg-izzy-surface px-3.5 py-2.5 text-sm leading-6 text-izzy-ink transition-[border-color,outline-color] duration-150 ease-out placeholder:text-izzy-ink-soft/75',
+      'outline-0 outline-transparent focus-visible:border-izzy-brand focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-izzy-brand/55',
+      error ? 'border-izzy-danger' : 'border-izzy-line hover:border-izzy-ink-soft/45',
+      autosize ? 'resize-none overflow-hidden' : 'resize-y',
+      'disabled:cursor-not-allowed disabled:bg-izzy-sunken disabled:opacity-60'
+    ) }}"
+    {{ $props.except(['label', 'hint', 'error', 'name', 'id', 'rows', 'autosize', 'maxRows', 'counter', 'value', 'placeholder', 'required', 'disabled', 'readonly', 'layout', 'class', 'maxlength', 'aria-describedby']).toAttrs() }}
+  >{{ initial }}</textarea>
+  @if(counter)
+  <p id="{{ id }}-counter" data-izzy-part="counter" class="-mt-0.5 self-end text-xs tabular-nums text-izzy-ink-soft">
+    <span data-izzy-part="count">{{ initial.length }}</span>
+    @if(maxlength)
+    <span aria-hidden="true">/</span><span class="sr-only">of</span>
+    <span>{{ maxlength }}</span>
+    @end
+  </p>
+  @end
+  @if(autosize || counter)
+  </izzy-autosize>
+  @end
+@end

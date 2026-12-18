@@ -1,0 +1,57 @@
+{{--
+  Izzy UI · alert
+  Props: tone (default info), title, icon (default per tone, "none" hides), dismissible, dismissLabel, variant (inline|banner)
+  Slots: main, actions
+--}}
+@let(tone = $props.get('tone', 'info'))
+@let(body = $slots.main ? (await $slots.main()).trim() : '')
+@let(banner = $props.get('variant') === 'banner')
+@let(dismissible = $ui.bool($props.get('dismissible')))
+@let(defaultIcons = { neutral: 'lucide:info', brand: 'lucide:sparkles', info: 'lucide:info', success: 'lucide:circle-check', warning: 'lucide:triangle-alert', danger: 'lucide:circle-x' })
+@let(icon = $props.get('icon', defaultIcons[tone] || 'lucide:info'))
+@let(tones = {
+  neutral: 'border-izzy-line bg-izzy-sunken/60 [--izzy-alert-accent:var(--color-izzy-ink-soft)]',
+  brand: 'border-izzy-brand/30 bg-izzy-brand-soft [--izzy-alert-accent:var(--color-izzy-brand-text)]',
+  info: 'border-izzy-info/30 bg-izzy-info-soft [--izzy-alert-accent:var(--color-izzy-info-text)]',
+  success: 'border-izzy-success/30 bg-izzy-success-soft [--izzy-alert-accent:var(--color-izzy-success-text)]',
+  warning: 'border-izzy-warning/50 bg-izzy-warning-soft [--izzy-alert-accent:var(--color-izzy-warning-text)]',
+  danger: 'border-izzy-danger/30 bg-izzy-danger-soft [--izzy-alert-accent:var(--color-izzy-danger-text)]',
+})
+<div
+  data-izzy="alert"
+  {{ html.attrs({ role: tone === 'danger' || tone === 'warning' ? 'alert' : 'status', 'data-izzy-tone': tone, 'data-izzy-variant': banner ? 'banner' : 'inline', 'data-izzy-dismissible': dismissible }) }}
+  class="{{ $ui.cx(
+    'relative flex gap-3 border-[1.5px] font-izzy text-sm text-izzy-ink',
+    banner ? 'w-full items-center rounded-none border-x-0 border-t-0 px-4 py-2.5 sm:px-6' : 'items-start rounded-izzy-panel p-4',
+    tones[tone] || tones.info,
+    dismissible && 'pe-12',
+    $props.get('class')
+  ) }}"
+  {{ $props.except(['tone', 'title', 'icon', 'dismissible', 'dismissLabel', 'variant', 'class']).toAttrs() }}
+>
+  @if(icon !== 'none' && icon)
+  <span data-izzy-part="icon" class="{{ $ui.cx('flex shrink-0 text-(--izzy-alert-accent)', !banner && 'mt-px') }}">
+    {{ svg(icon, { class: 'size-5', 'aria-hidden': 'true' }) }}
+  </span>
+  @end
+  <div class="{{ $ui.cx('flex min-w-0 flex-1 gap-x-4 gap-y-2', banner ? 'flex-wrap items-center' : 'flex-col') }}">
+    <div class="{{ $ui.cx('min-w-0', banner ? 'flex flex-wrap items-baseline gap-x-2' : 'space-y-1') }}">
+      @if($props.get('title'))
+      <p data-izzy-part="title" class="font-semibold leading-5 text-izzy-ink">{{ $props.get('title') }}</p>
+      @end
+      @if(body)
+      <div data-izzy-part="description" class="leading-5 text-izzy-ink/80">{{{ body }}}</div>
+      @end
+    </div>
+    @if($slots.actions)
+    <div data-izzy-part="actions" class="{{ $ui.cx('flex flex-wrap items-center gap-2', banner ? 'ms-auto' : 'mt-1') }}">{{{ await $slots.actions() }}}</div>
+    @end
+  </div>
+  @if(dismissible)
+  <izzy-dismiss>
+    <button type="button" data-izzy-part="dismiss" aria-label="{{ $props.get('dismissLabel', 'Dismiss') }}" class="{{ $ui.cx('absolute end-2.5 inline-flex size-8 items-center justify-center rounded-full text-izzy-ink-soft transition-colors duration-150 hover:bg-izzy-ink/8 hover:text-izzy-ink', banner ? 'top-1/2 -translate-y-1/2' : 'top-2.5') }}">
+      {{ svg('lucide:x', { class: 'size-4', 'aria-hidden': 'true' }) }}
+    </button>
+  </izzy-dismiss>
+  @end
+</div>

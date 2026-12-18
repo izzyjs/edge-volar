@@ -1,0 +1,51 @@
+{{--
+  Izzy UI · toaster
+  Toast stack (<izzy-toaster>). Place once in your layout. Shows toasts from `IzzyUI.toast()`, `izzy:toast` window events
+  (e.g. Livewire `$this->dispatch('izzy:toast', message: 'Saved')`) and from the server flash key `izzy.toasts`
+  (`session.flash('izzy.toasts', [{ message, tone, title }])`).
+  Props: position (bottom-end|bottom-start|top-end|top-start|top-center|bottom-center), max (5), duration (ms, 5000),
+         toasts (initial toasts), label (region name), closeLabel
+--}}
+@let(position = $props.get('position', 'bottom-end'))
+@let(flashed = flashMessages && flashMessages.get ? flashMessages.get('izzy.toasts') : null)
+@let(initial = [].concat($props.get('toasts') || [], flashed || []))
+@let(positions = {
+  'bottom-end': 'bottom-0 end-0',
+  'bottom-start': 'bottom-0 start-0',
+  'bottom-center': 'bottom-0 inset-x-0 mx-auto',
+  'top-end': 'top-0 end-0',
+  'top-start': 'top-0 start-0',
+  'top-center': 'top-0 inset-x-0 mx-auto',
+})
+@let(toneIcons = { neutral: 'lucide:bell', brand: 'lucide:sparkles', danger: 'lucide:circle-alert', success: 'lucide:circle-check', warning: 'lucide:triangle-alert', info: 'lucide:info' })
+<izzy-toaster
+  data-izzy="toaster"
+  {{ html.attrs({ max: $props.get('max'), duration: $props.get('duration'), position: position, 'data-initial': initial.length ? $ui.json(initial) : null }) }}
+  class="{{ $ui.cx('contents', $props.get('class')) }}"
+  {{ $props.except(['position', 'max', 'duration', 'toasts', 'label', 'closeLabel', 'class']).toAttrs() }}
+>
+  <section aria-label="{{ $props.get('label', 'Notifications') }}" class="{{ $ui.cx('pointer-events-none fixed z-[70] w-full max-w-[26rem] p-4 sm:p-5', positions[position] || positions['bottom-end']) }}">
+    <div data-izzy-part="list" aria-live="polite" aria-relevant="additions" class="{{ $ui.cx('flex w-full gap-2.5', position.startsWith('top') ? 'flex-col-reverse' : 'flex-col') }}"></div>
+  </section>
+  <template data-izzy-part="template">
+    <div
+      data-izzy-part="toast"
+      role="status"
+      aria-atomic="true"
+      class="group/toast pointer-events-auto relative flex w-full touch-pan-y items-start gap-3 rounded-[1.125rem] border-[1.5px] border-izzy-line bg-izzy-surface p-3.5 pe-11 font-izzy text-sm text-izzy-ink shadow-izzy-overlay animate-izzy-pop"
+    >
+      @each((icon, tone) in toneIcons)
+      <span data-izzy-tone-icon="{{ tone }}" class="{{ $ui.cx('mt-px inline-flex size-7 shrink-0 items-center justify-center rounded-full', { neutral: 'bg-izzy-sunken text-izzy-ink', brand: 'bg-izzy-brand-soft text-izzy-brand-text', danger: 'bg-izzy-danger-soft text-izzy-danger-text', success: 'bg-izzy-success-soft text-izzy-success-text', warning: 'bg-izzy-warning-soft text-izzy-warning-text', info: 'bg-izzy-info-soft text-izzy-info-text' }[tone]) }}">
+        {{ svg(icon, { class: 'size-4', 'aria-hidden': 'true' }) }}
+      </span>
+      @end
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
+        <p data-izzy-part="title" class="font-semibold leading-snug text-izzy-ink"></p>
+        <p data-izzy-part="message" class="leading-snug text-izzy-ink-soft first:text-izzy-ink"></p>
+      </div>
+      <button type="button" data-izzy-part="close" aria-label="{{ $props.get('closeLabel', 'Dismiss notification') }}" class="absolute end-2.5 top-2.5 inline-flex size-7 items-center justify-center rounded-full text-izzy-ink-soft transition-colors hover:bg-izzy-sunken hover:text-izzy-ink">
+        {{ svg('lucide:x', { class: 'size-3.5', 'aria-hidden': 'true' }) }}
+      </button>
+    </div>
+  </template>
+</izzy-toaster>
