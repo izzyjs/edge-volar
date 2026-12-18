@@ -1,0 +1,95 @@
+{
+  "name": "vscode-edge-volar",
+  "displayName": "Edge (Volar)",
+  "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "publisher": "izzyjs",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/izzyjs/edge-volar",
+    "directory": "packages/vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0",
+    "node": ">=24.0.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onLanguage:edge",
+    "workspaceContains:**/*.edge"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Plug-ins run code from the project's dependencies, so they only load in trusted workspaces."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "edge",
+        "aliases": [
+          "Edge",
+          "edge"
+        ],
+        "extensions": [
+          ".edge"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "edge",
+        "scopeName": "text.html.edge",
+        "path": "./syntaxes/edge.tmLanguage.json",
+        "embeddedLanguages": {
+          "source.ts": "typescript",
+          "meta.embedded.block.ts": "typescript",
+          "text.html.basic": "html"
+        }
+      }
+    ],
+    "configuration": {
+      "title": "Edge LSP",
+      "properties": {
+        "edgeLsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Turns the Edge language server on."
+        },
+        "edgeLsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off"
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "edgeLsp.restart",
+        "title": "Edge: Restart language server"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node --conditions=source --import=@poppinss/ts-exec bin/build.ts",
+    "package": "npm run build && vsce package --no-dependencies --skip-license"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "edge-volar-lsp": "^0.1.0",
+    "esbuild": "^0.24.0",
+    "vscode-languageclient": "^9.0.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

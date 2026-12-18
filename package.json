@@ -11,7 +11,7 @@
     "examples/*"
   ],
   "scripts": {
-    "build": "npm run build -w edge-volar && npm run build -w edge-volar-lsp -w edge-volar-adonis && npm run build -w edge-volar-vscode",
+    "build": "npm run build -w edge-volar && npm run build -w edge-volar-lsp -w edge-volar-adonis && npm run build -w vscode-edge-volar",
     "test": "node --conditions=source --import=@poppinss/ts-exec --enable-source-maps bin/test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",

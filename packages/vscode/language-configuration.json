@@ -1,0 +1,33 @@
+{
+  "comments": { "blockComment": ["{{--", "--}}"] },
+  "brackets": [
+    ["{{", "}}"],
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+    ["<", ">"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{{", "close": "}}" },
+    { "open": "{{--", "close": "--}}" },
+    { "open": "(", "close": ")" },
+    { "open": "[", "close": "]" },
+    { "open": "{", "close": "}" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "'", "close": "'", "notIn": ["string", "comment"] }
+  ],
+  "surroundingPairs": [
+    ["(", ")"],
+    ["[", "]"],
+    ["{", "}"],
+    ["\"", "\""],
+    ["'", "'"],
+    ["<", ">"]
+  ],
+  "folding": {
+    "markers": {
+      "start": "^\\s*@(if|each|unless|component|slot|pushTo|pushOnceTo|[A-Za-z_.]+)\\b.*\\)\\s*$",
+      "end": "^\\s*@end\\b"
+    }
+  }
+}
