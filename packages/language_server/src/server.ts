@@ -245,19 +245,23 @@ export function startServer() {
     // Volar caches every file it reads; without these watchers an edited (and saved) component class keeps its old
     // text in the server, so types and go-to positions in the templates go stale
     server.fileWatcher.watchFiles(['**/*.{ts,tsx,mts,cts,js,mjs,cjs,json,edge}'])
-    // a saved .edge may change its @ts Props, a saved .ts what a plug-in emits: sync that project again
+    // a saved .edge may change its @ts Props, a saved .ts or watched file what a plug-in emits: sync that project again
     const pending = new Map<string, NodeJS.Timeout>()
     server.fileWatcher.onDidChangeWatchedFiles(({ changes }) => {
       for (const change of changes) {
         const file = URI.parse(change.uri).fsPath
 
-        if (!/\.(ts|mts|cts|edge)$/.test(file) || /[\\/](node_modules|\.adonisjs)[\\/]/.test(file)) {
-          continue
-        }
-
         const p = projectFor(file)
 
         if (!p || pending.has(p.root)) {
+          continue
+        }
+
+        // a project source, or a file a plug-in asked to watch (Livewire's components.json...)
+        const rel = path.relative(p.root, file).split(path.sep).join('/')
+        const isSource = /\.(ts|mts|cts|edge)$/.test(file) && !/[\\/](node_modules|\.adonisjs)[\\/]/.test(file)
+
+        if (!isSource && !p.plugins.some((plugin) => plugin.watch?.includes(rel))) {
           continue
         }
 

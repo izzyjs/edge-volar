@@ -1,16 +1,21 @@
 // A project-local plug-in: the state of counter.edge is the Counter class, as a Livewire-like library would declare it.
+import fs from 'node:fs'
+import path from 'node:path'
+
 export default {
   name: 'fixture',
   api: 3,
-  activate() {
+  activate({ root }) {
     return {
       views: ['resources/views'],
-      emit: () => [
-        {
-          path: 'fixture.d.ts',
-          content: "type CounterState = InstanceType<typeof import('../../app/counter.js').default>\n",
-        },
-      ],
+      // fixture.json stands in for a library's manifest: its version ends up in what the plug-in emits
+      watch: ['fixture.json'],
+      emit: () => {
+        const manifest = path.join(root, 'fixture.json')
+        const version = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')).version : 0
+        const state = "type CounterState = InstanceType<typeof import('../../app/counter.js').default>"
+        return [{ path: 'fixture.d.ts', content: `// manifest ${version}\n${state}\n` }]
+      },
       // Livewire-like attributes: wire:click names a method, wire:model a property, wire:key nothing
       directives: [
         {

@@ -71,6 +71,19 @@ test.group('language server (trusted workspace)', (group) => {
     assert.isTrue(toComponent.some((d) => targetOf(d).endsWith('components/ui/button.edge')))
   })
 
+  test('a change to a file a plug-in watches runs its emit again', async ({ assert }) => {
+    const manifest = path.join(root, 'fixture.json')
+    const typings = path.join(root, 'node_modules/.edge-lsp/fixture.d.ts')
+    fs.writeFileSync(manifest, JSON.stringify({ version: 2 }))
+    await server.saved([manifest])
+
+    for (let i = 0; i < 20 && !fs.readFileSync(typings, 'utf8').includes('manifest 2'); i++) {
+      await new Promise((r) => setTimeout(r, 100))
+    }
+
+    assert.include(fs.readFileSync(typings, 'utf8'), '// manifest 2')
+  })
+
   test('go-to follows a state class edited on disk', async ({ assert }) => {
     assert.isTrue(server.watchers.some((w) => /\bts\b/.test(String(w.globPattern))))
 
