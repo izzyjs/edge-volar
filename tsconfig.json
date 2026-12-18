@@ -1,0 +1,15 @@
+{
+  "extends": "@adonisjs/tsconfig/tsconfig.package.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "customConditions": ["source"]
+  },
+  "include": [
+    "bin/**/*.ts",
+    "packages/*/*.ts",
+    "packages/*/src/**/*.ts",
+    "packages/*/bin/**/*.ts",
+    "packages/*/tests/**/*.ts"
+  ]
+}
