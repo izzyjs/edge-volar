@@ -70,8 +70,9 @@ export default {
 | `views`                           | Template folders, relative to `root`. Without any, the server uses `views` from `edge-lsp.json`, else the first of `views/`, `resources/views/`.                                      |
 | `viewTypesDir`                    | Where the views codegen writes `views.d.ts` (default `outDir`). The AdonisJS plug-in puts it next to AdonisJS's own codegen, so `tsc` reads the same file.                            |
 | `directives` (api 3)              | Attributes whose value names a member of the template state, like Livewire's `wire:click`. See below.                                                                                 |
+| `elements` (api 3)                | HTML-like elements your library turns into Edge tags (`<x-button />`). See below.                                                                                                     |
 
-`api` is `3`, or `2` for a plug-in without `directives`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
+`api` is `3`, or `2` for a plug-in without `directives`, `elements` or `tags[].call`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
 the server keeps running.
 
 ### Directives
@@ -99,6 +100,39 @@ directives: [
 When the template's state is strict (`stateFor` returned `strict: true`), a name that is not on the state is an
 error on the name itself, and a directive that calls a method only accepts methods. Completion lists the
 directive names after the prefix, and the matching members (plus `extraMethods`) inside the value.
+
+### Elements
+
+A library that rewrites HTML-like elements into Edge tags before edge.js reads a template (like
+`@izzyjs/edge-tags`) declares that syntax, and the server applies the same transform while keeping every
+attribute mapped to the template: a wrong prop is reported on its attribute, `:tone="variant"` gets hover and
+completion, and go-to on the element opens the component.
+
+```ts
+elements: [
+  {
+    prefix: 'x-', // <x-button>, <x-menu.item>
+    tag: 'component', // becomes @component(...) / @!component(...)
+    name: 'view', // the name is a component view: dots become folders, resolved like edge.js
+    disks: true, // <x-ui::button> and <ui::button>
+    slot: 'x-slot', // <x-slot:footer> and <x-slot name="footer">
+    verbatim: ['wire:', 'x-', '@', 'v-', 'data-'], // kept as written; other `a:b` attributes become `aB`
+  },
+],
+```
+
+`:prop="expr"` passes `expr` as an expression, `prop="text {{ value }}"` becomes a template literal, a bare
+attribute is `true`.
+
+### Typed tags
+
+An Edge tag your library registers can name a function the plug-in declares in what it emits, so the tag's
+arguments are type-checked instead of passed to an untyped stub:
+
+```ts
+tags: { livewire: { block: true, seekable: true, call: '__livewire' } },
+emit: () => [{ path: 'livewire.d.ts', content: 'declare function __livewire<K extends keyof LivewireState>(name: K, props?: Partial<LivewireState[K]>): void' }],
+```
 
 Prefer emitting types that point at the user's own code (`InstanceType<typeof import('../../app/livewire/counter.js').default>`)
 over copying type information: go-to-definition then lands in the real file.

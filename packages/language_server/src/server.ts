@@ -8,6 +8,7 @@ import {
   contextFor,
   edgeLanguagePlugin,
   listComponentTags,
+  listViews,
   loadPlugins,
   sync,
   viewsDirs,
@@ -28,7 +29,7 @@ interface Project {
   root: string
   plugins: LoadedPlugin[]
   views: string[]
-  tagCache: { at: number; tags: Record<string, string> }
+  tagCache: { at: number; tags: Record<string, string>; viewNames: ReadonlySet<string> }
 }
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build'])
@@ -106,10 +107,17 @@ export function startServer() {
 
     // first folder wins on a clash, as in viewsDirs
     if (Date.now() - p.tagCache.at > 2000) {
-      p.tagCache = { at: Date.now(), tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)) }
+      p.tagCache = {
+        at: Date.now(),
+        tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)),
+        viewNames: new Set(p.views.flatMap((dir) => Object.keys(listViews(dir)))),
+      }
     }
 
-    return contextFor(p.root, path.relative(p.root, fileName).split(path.sep).join('/'), p.plugins, p.tagCache.tags)
+    return contextFor(path.relative(p.root, fileName).split(path.sep).join('/'), p.plugins, {
+      componentTags: p.tagCache.tags,
+      viewNames: p.tagCache.viewNames,
+    })
   }
 
   // Volar returns the hoisted binding (`const { count } = __state`, mapped back to the first use) next to the real
@@ -189,7 +197,12 @@ export function startServer() {
         plugins.push(viewsPlugin(root, plugins))
       }
 
-      projects.set(root, { root, plugins, views: viewsDirs(root, plugins), tagCache: { at: 0, tags: {} } })
+      projects.set(root, {
+        root,
+        plugins,
+        views: viewsDirs(root, plugins),
+        tagCache: { at: 0, tags: {}, viewNames: new Set() },
+      })
       const rel = path.relative(workspaceRoot, root) || '.'
 
       if (trusted) {
@@ -234,7 +247,14 @@ export function startServer() {
         edgeNavigationPlugin((f) => {
           const p = projectFor(f)
 
-          return p && { views: p.views, componentTags: p.tagCache.tags }
+          return (
+            p && {
+              views: p.views,
+              componentTags: p.tagCache.tags,
+              viewNames: p.tagCache.viewNames,
+              elements: getCtx(f).elements ?? [],
+            }
+          )
         }),
       ],
     )

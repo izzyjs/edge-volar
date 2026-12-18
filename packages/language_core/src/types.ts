@@ -1,7 +1,35 @@
 import type { LexerTagDefinitionContract } from 'edge-lexer/types'
 
-/** Extra Edge tags a library registers with `edge.registerTag`, keyed by tag name. */
-export type TagDefinitions = Record<string, LexerTagDefinitionContract>
+/** An Edge tag a library registers with `edge.registerTag`. */
+export interface TagDefinition extends LexerTagDefinitionContract {
+  /**
+   * A function the plug-in declares in what it emits, called with the tag's arguments instead of an untyped
+   * `__tag(name, ...)`, so they are type-checked: `@livewire('counter', { count: 1 })` -> `__livewire('counter', ...)`.
+   */
+  call?: string
+}
+
+/** Extra Edge tags, keyed by tag name. */
+export type TagDefinitions = Record<string, TagDefinition>
+
+/**
+ * HTML-like elements a library turns into Edge tags before edge.js reads a template, as @izzyjs/edge-tags does:
+ * `<x-button :tone="variant" />` -> `@!component('button', { tone: variant })`.
+ */
+export interface ElementSyntax {
+  /** Element prefix: `x-` for `<x-button>`, `livewire:` for `<livewire:counter>`. */
+  prefix: string
+  /** The Edge tag an element becomes: `component`, `livewire`... */
+  tag: string
+  /** `view`: the name is a component view (dots become folders, resolved like edge.js); `name`: passed as written. */
+  name: 'view' | 'name'
+  /** Accept disk-qualified elements too: `<x-ui::button>` and `<ui::button>`. */
+  disks?: boolean
+  /** Slot element: `x-slot` for `<x-slot:footer>` and `<x-slot name="footer">`. */
+  slot?: string
+  /** Attribute prefixes kept as written (`wire:`, `x-`, `@`...); other `a:b` attributes become `aB`. */
+  verbatim?: string[]
+}
 
 /** The type of a template's state. `strict` makes a name outside it an error. */
 export interface StateType {
@@ -56,6 +84,8 @@ export interface PluginContribution {
   viewTypesDir?: string
   /** Attribute directives whose value names a state member (api 3). */
   directives?: DirectiveSet[]
+  /** HTML-like elements turned into Edge tags (api 3). */
+  elements?: ElementSyntax[]
 }
 
 export interface PluginContext {
@@ -86,6 +116,9 @@ export interface CompileContext {
   strictState?: boolean
   globals?: string[]
   directives?: DirectiveSet[]
+  elements?: ElementSyntax[]
+  /** Views that exist, as view.render() names them (resolves `<x-button>` to `components/button`). */
+  viewNames?: ReadonlySet<string>
   /** The file is a component (under a components/ folder): `$props` is typed from its Props. */
   component?: boolean
 }

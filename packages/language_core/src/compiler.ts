@@ -2,6 +2,7 @@ import { Tokenizer } from 'edge-lexer'
 // Edge -> TypeScript virtual code. Every user expression is copied verbatim and mapped 1:1;
 // the surrounding glue is generated and unmapped.
 import ts from 'typescript'
+import { shadowMap, transformElements } from './elements.ts'
 import type { CompileContext, TagDefinitions } from './types.ts'
 import type { CodeInformation, CodeMapping } from '@volar/language-core'
 import type { LexerLoc, TagToken, Token } from 'edge-lexer/types'
@@ -233,6 +234,8 @@ function freeIdentifiers(code: string, extraDeclared: Set<string>) {
 interface Piece {
   text: string
   src?: number
+  /** set when the piece stands for that many template characters with another text (see ShadowPiece) */
+  srcLength?: number
   data?: CodeInformation
 }
 
@@ -254,14 +257,22 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     tags[tag] = { block: true, seekable: true }
   }
 
-  const { tokens, shadow, toSource, repaired } = tokenize(source, tags)
+  // HTML-like component elements (edge-tags...) become Edge tags first, keeping track of where each piece came from
+  const elements = shadowMap(source, transformElements(source, ctx.elements ?? [], ctx.viewNames ?? new Set()))
+  const { tokens, shadow, toSource: toTransformed, repaired } = tokenize(elements.text, tags)
   const starts = lineStarts(shadow)
-  const off = (p: Position) => toSource(starts[p.line - 1] + p.col)
+  const off = (p: Position) => elements.point(toTransformed(starts[p.line - 1] + p.col))
 
   const body: Piece[] = []
   const header: Piece[] = []
   const glue = (text: string) => body.push({ text })
-  const user = (text: string, src: number) => body.push({ text, src })
+
+  // a slice of the transformed text: copied pieces are mapped, generated ones are glue
+  const user = (text: string, transformedOffset: number) => {
+    for (const run of elements.runs(transformedOffset, text.length)) {
+      body.push(run)
+    }
+  }
 
   // emit a slice of a token's jsArg, one mapped piece per line (edge-lexer strips \r and we must not drift on CRLF)
   const emit = (tk: { loc: LexerLoc }, arg: string, from = 0, to = arg.length) => {
@@ -278,7 +289,7 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
       }
 
       if (ln.length) {
-        user(ln, toSource(starts[line - 1] + col))
+        user(ln, toTransformed(starts[line - 1] + col))
       }
 
       idx += ln.length + 1
@@ -308,7 +319,7 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
         const m = /^\s*@ts\b/.exec(tk.value)
 
         if (m) {
-          header.push({ text: tk.value.slice(m[0].length), src: off(tk.loc.start) + m[0].length })
+          header.push({ text: tk.value.slice(m[0].length), src: (off(tk.loc.start) ?? 0) + m[0].length })
         }
       } else if (type === 'tag') {
         const tag = tk as TagToken
@@ -401,11 +412,13 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
               glue(');\n')
               block(tag)
             } else {
-              glue(`__tag(${JSON.stringify(name)}, `)
+              // a plug-in tag with a typed function gets its arguments checked; any other tag is opaque
+              const call = tags[name]?.call
+              glue(call ? `${call}(` : `__tag(${JSON.stringify(name)}, `)
 
               if (arg) {
                 emit(tag, arg)
-              } else {
+              } else if (!call) {
                 glue('undefined')
               }
 
@@ -434,7 +447,7 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
   const srcOfBodyOffset = (g: number) => {
     for (const [i, p] of body.entries()) {
       if (p.src !== undefined && g >= bodyStarts[i] && g < bodyStarts[i] + p.text.length) {
-        return p.src + (g - bodyStarts[i])
+        return p.src + Math.min(g - bodyStarts[i], p.srcLength ?? p.text.length)
       }
     }
 
@@ -504,7 +517,8 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
       mappings.push({
         sourceOffsets: [p.src],
         generatedOffsets: [text.length],
-        lengths: [p.text.length],
+        lengths: [p.srcLength ?? p.text.length],
+        ...(p.srcLength !== undefined && { generatedLengths: [p.text.length] }),
         data: p.data ?? FULL,
       })
     }
@@ -519,7 +533,7 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
  * HTML view of the template: every Edge construct is replaced by spaces of the same length (newlines kept),
  * so offsets are identical to the source (1:1).
  */
-export function blankHtml(source: string, tokens: Token[], off: (p: Position) => number) {
+export function blankHtml(source: string, tokens: Token[], off: (p: Position) => number | undefined) {
   const ranges: [number, number][] = []
 
   const walk = (list: Token[]) => {
@@ -529,18 +543,30 @@ export function blankHtml(source: string, tokens: Token[], off: (p: Position) =>
       if (type === 'tag') {
         const tag = tk as TagToken
 
-        if (tag.loc.end.line !== tag.loc.start.line || tag.loc.end.col !== tag.loc.start.col) {
-          const a = off(tag.loc.start)
+        const a = off(tag.loc.start)
+        const b = off(tag.loc.end)
+
+        // a tag the element transform generated has no `@...` in the template: the element stays plain HTML
+        const inTemplate = a !== undefined && b !== undefined
+        const hasArguments = tag.loc.end.line !== tag.loc.start.line || tag.loc.end.col !== tag.loc.start.col
+
+        if (inTemplate && hasArguments) {
           const at = source.lastIndexOf('@', a)
-          ranges.push([at < 0 ? a : at, off(tag.loc.end)])
+          ranges.push([at < 0 ? a : at, b])
         }
 
         walk(tag.children)
-      } else if (tk.type === 'comment') {
-        ranges.push([off(tk.loc.start) - 4, off(tk.loc.end)])
-      } else if (type.endsWith('mustache')) {
+      } else if (tk.type === 'comment' || type.endsWith('mustache')) {
         const { loc } = tk as { loc: LexerLoc }
-        ranges.push([off(loc.start) - (type === 's__mustache' ? 3 : 2), off(loc.end)])
+        const a = off(loc.start)
+        const b = off(loc.end)
+        // `{{--`, `{{{` or `{{` before the token's start
+        const OPENING: Record<string, number> = { comment: 4, s__mustache: 3 }
+        const opening = OPENING[type] ?? 2
+
+        if (a !== undefined && b !== undefined) {
+          ranges.push([a - opening, b])
+        }
       }
     }
   }

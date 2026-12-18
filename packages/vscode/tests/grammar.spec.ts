@@ -24,7 +24,15 @@ async function tokenize(lines: string[]) {
 
       const stub = scope === 'source.ts' ? 'stub.ts' : 'stub.html'
 
-      return scope === 'source.ts' || scope === 'text.html.basic'
+      if (scope === 'text.html.basic') {
+        // tags as meta.tag, like VS Code's HTML grammar, so the `:prop="expr"` injection has a scope to attach to
+        const word = { match: '[A-Za-z0-9_$]+', name: stub }
+        const tag = { begin: '<', end: '>', name: 'meta.tag.stub.html', patterns: [word] }
+
+        return { scopeName: scope, repository: {}, patterns: [tag, word] } as vsctm.IRawGrammar
+      }
+
+      return scope === 'source.ts'
         ? ({
             scopeName: scope,
             repository: {},
@@ -65,6 +73,7 @@ test('Edge constructs get their scopes and embedded TypeScript', async ({ assert
     '  @if(a && b)',
     '@end',
     '{{-- normal comment --}}',
+    '<x-button :tone="variant" label="plain" />',
   ])
 
   assert.isTrue(has('@ts', /keyword\.control\.edge/) && has('declare', /source\.ts/), '{{-- @ts opens a TS block')
@@ -73,4 +82,6 @@ test('Edge constructs get their scopes and embedded TypeScript', async ({ assert
   assert.isTrue(has('@', /keyword\.control\.edge/) && has('tone', /source\.ts/), 'tag arguments are source.ts')
   assert.isTrue(has('normal comment', /comment\.block\.edge/), 'plain comment')
   assert.isTrue(has('@end', /keyword\.control\.edge/), '@end')
+  assert.isTrue(has('variant', /source\.ts/), ':prop="expr" holds source.ts')
+  assert.isFalse(has('plain', /source\.ts/), 'a plain attribute value is not an expression')
 })

@@ -48,7 +48,8 @@
         "embeddedLanguages": {
           "source.ts": "typescript",
           "meta.embedded.block.ts": "typescript",
-          "text.html.basic": "html"
+          "text.html.basic": "html",
+          "meta.embedded.expression.ts": "typescript"
         }
       }
     ],

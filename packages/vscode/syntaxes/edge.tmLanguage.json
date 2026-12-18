@@ -2,58 +2,198 @@
   "scopeName": "text.html.edge",
   "name": "Edge",
   "patterns": [
-    { "include": "#comment-ts" },
-    { "include": "#comment" },
-    { "include": "#mustache-raw" },
-    { "include": "#mustache" },
-    { "include": "#tag-args" },
-    { "include": "#tag-bare" },
-    { "include": "text.html.basic" }
+    {
+      "include": "#comment-ts"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#mustache-raw"
+    },
+    {
+      "include": "#mustache"
+    },
+    {
+      "include": "#tag-args"
+    },
+    {
+      "include": "#tag-bare"
+    },
+    {
+      "include": "text.html.basic"
+    }
   ],
   "repository": {
     "comment-ts": {
       "begin": "(\\{\\{--)(\\s*@ts\\b)",
       "end": "(--\\}\\})",
       "beginCaptures": {
-        "1": { "name": "punctuation.definition.comment.edge" },
-        "2": { "name": "keyword.control.edge" }
+        "1": {
+          "name": "punctuation.definition.comment.edge"
+        },
+        "2": {
+          "name": "keyword.control.edge"
+        }
       },
-      "endCaptures": { "1": { "name": "punctuation.definition.comment.edge" } },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.comment.edge"
+        }
+      },
       "name": "meta.embedded.block.ts",
       "contentName": "source.ts",
-      "patterns": [{ "include": "source.ts" }]
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
-    "comment": { "begin": "\\{\\{--", "end": "--\\}\\}", "name": "comment.block.edge" },
+    "comment": {
+      "begin": "\\{\\{--",
+      "end": "--\\}\\}",
+      "name": "comment.block.edge"
+    },
     "mustache-raw": {
       "begin": "\\{\\{\\{",
       "end": "\\}\\}\\}",
       "name": "meta.embedded.expression.edge",
-      "beginCaptures": { "0": { "name": "punctuation.definition.tag.begin.edge" } },
-      "endCaptures": { "0": { "name": "punctuation.definition.tag.end.edge" } },
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.begin.edge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.end.edge"
+        }
+      },
       "contentName": "source.ts",
-      "patterns": [{ "include": "source.ts" }]
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
     "mustache": {
       "begin": "(?<!@)\\{\\{",
       "end": "\\}\\}",
       "name": "meta.embedded.expression.edge",
-      "beginCaptures": { "0": { "name": "punctuation.definition.tag.begin.edge" } },
-      "endCaptures": { "0": { "name": "punctuation.definition.tag.end.edge" } },
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.begin.edge"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.end.edge"
+        }
+      },
       "contentName": "source.ts",
-      "patterns": [{ "include": "source.ts" }]
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
     "tag-args": {
       "begin": "^(\\s*)(@!?)([A-Za-z_][\\w.]*)(\\()",
       "end": "\\)\\s*$",
       "beginCaptures": {
-        "2": { "name": "keyword.control.edge" },
-        "3": { "name": "keyword.control.edge entity.name.tag.edge" },
-        "4": { "name": "punctuation.section.arguments.begin.edge" }
+        "2": {
+          "name": "keyword.control.edge"
+        },
+        "3": {
+          "name": "keyword.control.edge entity.name.tag.edge"
+        },
+        "4": {
+          "name": "punctuation.section.arguments.begin.edge"
+        }
       },
-      "endCaptures": { "0": { "name": "punctuation.section.arguments.end.edge" } },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.arguments.end.edge"
+        }
+      },
       "contentName": "source.ts",
-      "patterns": [{ "include": "source.ts" }]
+      "patterns": [
+        {
+          "include": "source.ts"
+        }
+      ]
     },
-    "tag-bare": { "match": "^\\s*(@(?:end|else|debugger))\\b", "captures": { "1": { "name": "keyword.control.edge" } } }
+    "tag-bare": {
+      "match": "^\\s*(@(?:end|else|debugger))\\b",
+      "captures": {
+        "1": {
+          "name": "keyword.control.edge"
+        }
+      }
+    }
+  },
+  "injections": {
+    "L:text.html.edge meta.tag -comment": {
+      "comment": "`:prop=\"expr\"` on HTML-like component elements (edge-tags, Alpine): the value is a JavaScript expression",
+      "patterns": [
+        {
+          "begin": "(?<=\\s)(:)([A-Za-z_][\\w.:-]*)\\s*(=)\\s*(\")",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.binding.edge"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.edge"
+            },
+            "3": {
+              "name": "punctuation.separator.key-value.html"
+            },
+            "4": {
+              "name": "punctuation.definition.string.begin.html"
+            }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.html"
+            }
+          },
+          "contentName": "meta.embedded.expression.ts source.ts",
+          "patterns": [
+            {
+              "include": "source.ts"
+            }
+          ]
+        },
+        {
+          "begin": "(?<=\\s)(:)([A-Za-z_][\\w.:-]*)\\s*(=)\\s*(')",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.binding.edge"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.edge"
+            },
+            "3": {
+              "name": "punctuation.separator.key-value.html"
+            },
+            "4": {
+              "name": "punctuation.definition.string.begin.html"
+            }
+          },
+          "end": "'",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.html"
+            }
+          },
+          "contentName": "meta.embedded.expression.ts source.ts",
+          "patterns": [
+            {
+              "include": "source.ts"
+            }
+          ]
+        }
+      ]
+    }
   }
 }

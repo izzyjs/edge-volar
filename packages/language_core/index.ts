@@ -2,6 +2,8 @@ export { compile, tokenize, blankHtml, directivePattern, CORE_TAGS } from './src
 
 export { edgeLanguagePlugin } from './src/language_plugin.ts'
 
+export { transformElements, shadowMap, viewPath, type ShadowPiece } from './src/elements.ts'
+
 export { listComponentTags } from './src/components.ts'
 
 export { RUNTIME_DTS, EDGE_GLOBALS, GLOBAL_TYPES } from './src/runtime_dts.ts'

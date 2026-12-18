@@ -3,6 +3,7 @@
 //   @component('components/ui/button') / @include('partials/nav') / @includeIf(...) -> that .edge file
 import fs from 'node:fs'
 import path from 'node:path'
+import { viewPath, type ElementSyntax } from 'edge-volar'
 import { URI } from 'vscode-uri'
 import type { LanguageServicePlugin, LocationLink, Range } from '@volar/language-service'
 
@@ -10,6 +11,9 @@ import type { LanguageServicePlugin, LocationLink, Range } from '@volar/language
 export interface NavigationProject {
   views: string[]
   componentTags: Record<string, string>
+  viewNames?: ReadonlySet<string>
+  /** HTML-like component elements the plug-ins declare (`<x-button>`) */
+  elements?: ElementSyntax[]
 }
 
 const START = { line: 0, character: 0 }
@@ -68,6 +72,35 @@ export function edgeNavigationPlugin(
             }
 
             return undefined
+          }
+
+          // <x-button / <ui::card: the view the element renders
+          for (const syntax of project.elements ?? []) {
+            if (syntax.name !== 'view') {
+              continue
+            }
+
+            const prefix = syntax.prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+            const pattern = syntax.disks
+              ? new RegExp(`<(?:${prefix}(?:([\\w-]+)::)?|([\\w-]+)::)([\\w.-]+)`, 'g')
+              : new RegExp(`<${prefix}()()([\\w.-]+)`, 'g')
+
+            for (const m of line.matchAll(pattern)) {
+              const a = m.index + m[0].length - m[3].length
+              const b = m.index + m[0].length
+
+              if (col < a || col > b) {
+                continue
+              }
+
+              const v = viewPath(m[3], m[1] ?? m[2], project.viewNames ?? new Set())
+              const file = view(`${v.before}${v.path}${v.after}`)
+
+              if (file) {
+                return [target(file, range(a, b))]
+              }
+            }
           }
 
           // @tag.name(

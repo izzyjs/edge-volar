@@ -138,6 +138,51 @@ test.group('language server (trusted workspace)', (group) => {
   })
 })
 
+test.group('language server: HTML-like component elements', (group) => {
+  let root: string
+  let server: Server
+  let uri: string
+  let src: string
+
+  group.setup(async () => {
+    root = copyFixture()
+    server = await startServer(root)
+    const file = path.join(root, 'resources/views/elements.edge')
+    src = fs.readFileSync(file, 'utf8')
+    uri = server.open(file)
+
+    return async () => {
+      await server.stop()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('props are checked against the component, on the attribute that is wrong', async ({ assert }) => {
+    const found = await server.diagnostics(uri)
+    const starts = found.map((d) => at(d.range.start))
+    assert.includeMembers(starts, [
+      at(positionOf(src, 'size="xl"')),
+      at(positionOf(src, 'sizee')),
+      at(positionOf(src, 'size=""')),
+    ])
+    assert.notInclude(starts, at(positionOf(src, 'tone="danger"')))
+    assert.notInclude(starts, at(positionOf(src, 'row.label', 4)))
+    assert.lengthOf(found, 3, found.map((d) => d.message).join(' | '))
+  })
+
+  test('hover and completion work inside attributes', async ({ assert }) => {
+    const hover = await server.hover(uri, positionOf(src, ':tone="mood"', 9))
+    assert.match(JSON.stringify(hover), /neutral/)
+    const values = await server.completions(uri, positionOf(src, 'size=""', 6))
+    assert.includeMembers(values, ['sm', 'md'])
+  })
+
+  test('go-to on the element opens the component template', async ({ assert }) => {
+    const found = await server.definitions(uri, positionOf(src, '<x-ui.button', 5))
+    assert.isTrue(found.some((d) => targetOf(d).endsWith('components/ui/button.edge')))
+  })
+})
+
 test.group('language server (Restricted Mode)', () => {
   test('loads no plug-in, writes nothing and still answers', async ({ assert }) => {
     const root = copyFixture()

@@ -31,6 +31,8 @@ export default {
           isHiddenMethod: (name) => name === 'mount',
         },
       ],
+      // edge-tags-like elements: <x-ui.button size="sm" /> is the component components/ui/button
+      elements: [{ prefix: 'x-', tag: 'component', name: 'view', disks: true, slot: 'x-slot', verbatim: ['wire:'] }],
       stateFor: (rel) => (rel.endsWith('counter.edge') ? { type: 'CounterState', strict: true } : undefined),
     }
   },

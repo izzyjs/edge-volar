@@ -1,0 +1,12 @@
+{{-- @ts
+  export interface Props {
+    mood: 'neutral' | 'danger'
+    rows: { label: string }[]
+  }
+--}}
+<p>Elements</p> <x-ui.button tone="danger" size="xl" />
+<x-ui.button :tone="mood" sizee="sm" />
+@each(row in rows)
+  <x-ui.button :tone="mood">{{ row.label }}</x-ui.button>
+@end
+<x-ui.button size="" />
