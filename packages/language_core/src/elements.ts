@@ -166,7 +166,8 @@ function propsObject(attrs: string, at: number, syntax: ElementSyntax): ShadowPi
       return [{ text: written, src, srcLength: raw.length }]
     }
 
-    return IDENTIFIER.test(raw) ? [{ text: raw, src }] : [{ text: "'" }, { text: raw, src }, { text: "'" }]
+    // a quoted key stands for the attribute name as a whole: errors on it start on the quote
+    return IDENTIFIER.test(raw) ? [{ text: raw, src }] : [{ text: `'${raw}'`, src, srcLength: raw.length }]
   }
 
   for (const m of attrs.matchAll(ATTRIBUTE)) {
@@ -181,7 +182,8 @@ function propsObject(attrs: string, at: number, syntax: ElementSyntax): ShadowPi
       pieces.push(value.trim() ? { text: value, src: valueAt } : { text: 'undefined' })
     } else if (/\{\{/.test(value)) {
       // `label="Hi {{ name }}"` -> `Hi ${name}`, the expression mapped
-      pieces.push({ text: '`' })
+      // the backticks stand for the attribute's quotes, so an error on the whole value starts on the template
+      pieces.push({ text: '`', src: valueAt - 1, srcLength: 1 })
       let last = 0
 
       for (const e of value.matchAll(/\{\{\s*([\s\S]+?)\s*\}\}/g)) {
@@ -190,7 +192,10 @@ function propsObject(attrs: string, at: number, syntax: ElementSyntax): ShadowPi
         last = e.index + e[0].length
       }
 
-      pieces.push({ text: value.slice(last).replace(/[`\\]|\$\{/g, '\\$&') }, { text: '`' })
+      pieces.push(
+        { text: value.slice(last).replace(/[`\\]|\$\{/g, '\\$&') },
+        { text: '`', src: valueAt + value.length, srcLength: 1 },
+      )
     } else if (unquoted !== undefined || /[\n\\]/.test(value)) {
       pieces.push({ text: JSON.stringify(value), src: valueAt, srcLength: value.length })
     } else {
@@ -280,22 +285,13 @@ export function transformElements(
       pieces.push({ text: lineAfterOpening(o) })
     } else if (syntax) {
       const bang = o.kind === 'self' ? '!' : ''
-      pieces.push({ text: `${breakBefore(o)}@${bang}${syntax.tag}('` })
+      pieces.push({ text: `${breakBefore(o)}@${bang}${syntax.tag}(` })
 
-      if (syntax.name === 'view') {
-        const view = viewPath(name, o.disk, viewNames)
-        pieces.push({ text: view.before })
-        pieces.push(
-          view.path === name
-            ? { text: view.path, src: o.nameAt }
-            : { text: view.path, src: o.nameAt, srcLength: name.length },
-        )
-        pieces.push({ text: view.after })
-      } else {
-        pieces.push({ text: name, src: o.nameAt })
-      }
-
-      pieces.push({ text: "', " }, ...propsObject(o.attrs ?? '', o.attrsAt ?? o.end, syntax), { text: ')' })
+      // the quoted name stands for the element name, so an error on it (no such component) lands on the template
+      const view = syntax.name === 'view' ? viewPath(name, o.disk, viewNames) : undefined
+      const argument = view ? `${view.before}${view.path}${view.after}` : name
+      pieces.push({ text: `'${argument}'`, src: o.nameAt, srcLength: name.length })
+      pieces.push({ text: ', ' }, ...propsObject(o.attrs ?? '', o.attrsAt ?? o.end, syntax), { text: ')' })
       pieces.push({ text: o.kind === 'self' ? breakAfter(o) : lineAfterOpening(o) })
     }
 

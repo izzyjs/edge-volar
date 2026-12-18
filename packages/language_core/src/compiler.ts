@@ -526,14 +526,26 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     text += p.text
   }
 
-  return { text, mappings, tokens, repaired, html: blankHtml(source, tokens, off) }
+  // a tag whose `@` the element transform generated is not in the template: its element stays plain HTML
+  const inTemplate = (p: Position) => {
+    const at = shadow.lastIndexOf('@', starts[p.line - 1] + p.col)
+
+    return at >= 0 && elements.point(toTransformed(at)) !== undefined
+  }
+
+  return { text, mappings, tokens, repaired, html: blankHtml(source, tokens, off, inTemplate) }
 }
 
 /**
  * HTML view of the template: every Edge construct is replaced by spaces of the same length (newlines kept),
  * so offsets are identical to the source (1:1).
  */
-export function blankHtml(source: string, tokens: Token[], off: (p: Position) => number | undefined) {
+export function blankHtml(
+  source: string,
+  tokens: Token[],
+  off: (p: Position) => number | undefined,
+  inTemplate: (p: Position) => boolean = () => true,
+) {
   const ranges: [number, number][] = []
 
   const walk = (list: Token[]) => {
@@ -547,10 +559,10 @@ export function blankHtml(source: string, tokens: Token[], off: (p: Position) =>
         const b = off(tag.loc.end)
 
         // a tag the element transform generated has no `@...` in the template: the element stays plain HTML
-        const inTemplate = a !== undefined && b !== undefined
+        const written = a !== undefined && b !== undefined && inTemplate(tag.loc.start)
         const hasArguments = tag.loc.end.line !== tag.loc.start.line || tag.loc.end.col !== tag.loc.start.col
 
-        if (inTemplate && hasArguments) {
+        if (written && hasArguments) {
           const at = source.lastIndexOf('@', a)
           ranges.push([at < 0 ? a : at, b])
         }

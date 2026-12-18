@@ -70,6 +70,23 @@ test.group('elements: compile', () => {
     assert.include(gen.text, '__livewire(\'counter\', { count: "5" });')
   })
 
+  test('errors on a quoted name, key or interpolated value start on the template', ({ assert }) => {
+    const livewire: ElementSyntax = { prefix: 'livewire:', tag: 'livewire', name: 'name', verbatim: ['wire:'] }
+    const source = '<livewire:countr wire:key="k" label="Hi {{ who }}" />\n'
+
+    const gen = compile(source, {
+      elements: [livewire],
+      tags: { livewire: { block: true, seekable: true, call: '__livewire' } },
+    })
+
+    const sourceOf = (generated: string) =>
+      gen.mappings.find((m) => gen.text.slice(m.generatedOffsets[0]).startsWith(generated))?.sourceOffsets[0]
+
+    assert.equal(sourceOf("'countr'"), source.indexOf('countr'))
+    assert.equal(sourceOf("'wire:key'"), source.indexOf('wire:key'))
+    assert.equal(sourceOf('`Hi '), source.indexOf('"Hi'))
+  })
+
   test('the HTML view keeps the element as written', ({ assert }) => {
     const source = '<x-button label="Save" />\n'
     assert.equal(compile(source, { elements: [edgeTags] }).html, source)
