@@ -15,6 +15,29 @@ export interface EmittedFile {
   content: string
 }
 
+/** What the value of a directive names on the template state. */
+export type DirectiveTarget = 'methods' | 'properties'
+
+/**
+ * Attributes a library adds whose value names a member of the template state, like Livewire's
+ * `wire:click="increment"`, as HTML attributes and as component-argument keys (`'wire:click': 'increment'`).
+ * When the state is strict, the server checks the name (a method where the directive calls one) and completes it.
+ */
+export interface DirectiveSet {
+  /** Attribute prefix, e.g. `wire:`. */
+  prefix: string
+  /** Completion detail of the items below, e.g. `Livewire`. */
+  label: string
+  /** Directive names with the prefix, and what each does: the completion list. */
+  directives: [name: string, doc: string][]
+  /** What the value of `<prefix><directive>` names (directive without the prefix), or undefined if not a member. */
+  target(directive: string): DirectiveTarget | undefined
+  /** Values accepted wherever a method is named, besides the state's own methods (`$refresh`...). */
+  extraMethods?: [name: string, doc: string][]
+  /** State methods a directive never calls (lifecycle hooks): left out of method completion. */
+  isHiddenMethod?(name: string): boolean
+}
+
 /** What a plug-in teaches the server about a project. Every field is optional. */
 export interface PluginContribution {
   /** Extra lexer tags (`edge.registerTag`). */
@@ -31,6 +54,8 @@ export interface PluginContribution {
   views?: string[]
   /** Where the views codegen writes views.d.ts (default `outDir`). */
   viewTypesDir?: string
+  /** Attribute directives whose value names a state member (api 3). */
+  directives?: DirectiveSet[]
 }
 
 export interface PluginContext {
@@ -44,7 +69,8 @@ export interface PluginContext {
 /** The default export of the module an `edgeLsp` package.json field points to. */
 export interface EdgePlugin {
   name: string
-  api: 2
+  /** Contract version: 2, or 3 for `directives`. */
+  api: 2 | 3
   activate(context: PluginContext): PluginContribution | undefined | Promise<PluginContribution | undefined>
 }
 
@@ -59,6 +85,7 @@ export interface CompileContext {
   stateType?: string
   strictState?: boolean
   globals?: string[]
+  directives?: DirectiveSet[]
   /** The file is a component (under a components/ folder): `$props` is typed from its Props. */
   component?: boolean
 }

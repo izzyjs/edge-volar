@@ -90,6 +90,33 @@ test.group('language server (trusted workspace)', (group) => {
     assert.equal(after, (before ?? 0) + 3)
   })
 
+  test('a directive must name a method, or a property for bindings', async ({ assert }) => {
+    const found = await server.diagnostics(uri)
+    const starts = found.map((d) => at(d.range.start))
+    assert.includeMembers(starts, [
+      at(positionOf(src, 'wire:click="incremnt"', 12)),
+      at(positionOf(src, 'wire:click="count"', 12)),
+    ])
+    assert.notInclude(starts, at(positionOf(src, 'wire:click="increment"', 12)))
+    assert.notInclude(starts, at(positionOf(src, 'wire:model="count"', 12)))
+    assert.notInclude(starts, at(positionOf(src, 'wire:key="anything"', 10)))
+  })
+
+  test('completes a directive value with methods, its extra values and no hidden method', async ({ assert }) => {
+    const labels = await server.completions(uri, positionOf(src, 'wire:click=""', 12))
+    assert.includeMembers(labels, ['increment', '$refresh'])
+    assert.notInclude(labels, 'count')
+    assert.notInclude(labels, 'mount')
+  })
+
+  test('completes directive names inside a tag', async ({ assert }) => {
+    const edited = src.replace('<di', '<input wire:')
+    server.change(uri, edited)
+    const labels = await server.completions(uri, positionOf(edited, '<input wire:', 12))
+    server.change(uri, src)
+    assert.includeMembers(labels, ['wire:click', 'wire:model', 'wire:key'])
+  })
+
   test('keeps completing after an edit leaves a mustache open', async ({ assert }) => {
     const edited = src.replace('{{ item.name }}', '{{ item.')
     server.change(uri, edited)

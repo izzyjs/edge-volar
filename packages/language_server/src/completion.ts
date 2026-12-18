@@ -1,12 +1,13 @@
-import { wireKind } from 'edge-volar'
 import { URI } from 'vscode-uri'
 import type { CompletionItem, LanguageServicePlugin, Position } from '@volar/language-service'
+import type { DirectiveSet, DirectiveTarget } from 'edge-volar'
 // Completion for what the generated code cannot offer by itself.
 // The virtual TS only declares the state members the template already uses (`const { count } = __state`),
 // so typing a new name would never list the rest of the component. This plug-in reads the type of
 // `__state` with the checker and offers its members:
 //   {{ inc| }}                      -> properties and methods of the state
-//   'wire:click': 'inc|'            -> methods (wire:submit, wire:keydown.enter, ...)
+// and, for the directives plug-ins declare (Livewire's wire:*, see DirectiveSet):
+//   'wire:click': 'inc|'            -> methods
 //   'wire:model': 'co|'             -> properties
 //   <button wire:click="inc|">      -> same, in plain HTML attributes
 //   'wire:|' / <input wire:|>      -> the directive names themselves
@@ -15,80 +16,25 @@ import type { Provide } from 'volar-service-typescript'
 
 type TS = typeof ts
 
-type Want = 'all' | 'methods' | 'properties'
+type Want = 'all' | DirectiveTarget
 
 const KIND = { method: 2, field: 5, value: 12 } as const
-
-// Livewire refuses to call lifecycle hooks from the browser, so they never belong in wire:click
-const LIFECYCLE = /^(render|mount|boot|booted|hydrate|dehydrate|rendering|rendered|exception|updating|updated)/
 
 // `import("/abs/path/node_modules/x", { with: ... }).Type` -> `Type`
 const shortType = (t: string) => t.replace(/import\("[^"]*"(?:, \{[^)]*\})?\)\./g, '')
 
-// Livewire 3 directives: [name, what it does]
-const DIRECTIVES: [name: string, doc: string][] = [
-  ['wire:model', 'Two-way binding to a property, synced on the next request'],
-  ['wire:model.live', 'Binding synced on every input (debounced 150ms)'],
-  ['wire:model.blur', 'Binding synced when the field loses focus'],
-  ['wire:model.change', 'Binding synced on the change event'],
-  ['wire:model.live.debounce.500ms', 'Live binding with a custom debounce'],
-  ['wire:model.number', 'Binding cast to a number'],
-  ['wire:model.boolean', 'Binding cast to a boolean'],
-  ['wire:model.fill', 'Take the initial value from the HTML value attribute'],
-  ['wire:click', 'Call a component method on click'],
-  ['wire:click.prevent', 'Call a method on click, preventing the default action'],
-  ['wire:submit', 'Call a method when the form is submitted (default prevented)'],
-  ['wire:keydown', 'Call a method on keydown'],
-  ['wire:keydown.enter', 'Call a method when Enter is pressed'],
-  ['wire:keyup', 'Call a method on keyup'],
-  ['wire:change', 'Call a method on change'],
-  ['wire:blur', 'Call a method on blur'],
-  ['wire:focus', 'Call a method on focus'],
-  ['wire:input', 'Call a method on input'],
-  ['wire:init', 'Call a method right after the component renders'],
-  ['wire:poll', 'Refresh the component every 2.5s (or call a method)'],
-  ['wire:poll.5s', 'Refresh the component every 5 seconds'],
-  ['wire:loading', 'Show this element while a request is in flight'],
-  ['wire:loading.remove', 'Hide this element while a request is in flight'],
-  ['wire:loading.attr', 'Add an attribute while loading (e.g. disabled)'],
-  ['wire:loading.class', 'Add classes while loading'],
-  ['wire:target', 'Scope wire:loading/wire:dirty to an action or property'],
-  ['wire:dirty', 'Show while a bound property differs from the server value'],
-  ['wire:offline', 'Show while the browser is offline'],
-  ['wire:key', 'Stable key for an element in a loop'],
-  ['wire:ignore', 'Never morph this element or its children'],
-  ['wire:ignore.self', 'Never morph this element, but update its children'],
-  ['wire:navigate', 'SPA-style navigation for this link'],
-  ['wire:navigate.hover', 'SPA navigation, prefetched on hover'],
-  ['wire:confirm', 'Ask for confirmation before running the action'],
-  ['wire:transition', 'Animate the element when it is shown or hidden'],
-  ['wire:stream', 'Target for streamed content from $this->stream()'],
-  ['wire:replace', 'Replace the element instead of morphing it'],
-  ['wire:show', 'Show or hide the element from an expression'],
-  ['wire:text', 'Set the element text from an expression'],
-  ['wire:cloak', 'Hide the element until Livewire has initialized'],
-  ['wire:current', 'Add classes when the link matches the current URL'],
-  ['wire:ref', 'Name this element so the component can target it'],
-]
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// Livewire's magic actions, valid wherever a wire:click-like directive names a method
-const MAGIC: [name: string, doc: string][] = [
-  ['$refresh', 'Re-render the component without calling a method'],
-  ['$set', "Set a property: $set('count', 0)"],
-  ['$toggle', "Flip a boolean property: $toggle('open')"],
-  ['$dispatch', "Dispatch an event: $dispatch('saved')"],
-  ['$parent', 'Call a method on the parent component: $parent.save()'],
-]
-
-/** `wire:` directive names: as an object key (`'wire:|'`) or as an HTML attribute (`<input wire:|`) */
-function directiveItems(start: Position, end: Position, html: boolean): CompletionItem[] {
-  return DIRECTIVES.map(([name, doc], i) => {
-    const value = html && wireKind(name.slice(5)) // methods/properties: open the quotes and list them right away
+/** A set's directive names: as an object key (`'wire:|'`) or as an HTML attribute (`<input wire:|`) */
+function directiveItems(set: DirectiveSet, start: Position, end: Position, html: boolean): CompletionItem[] {
+  return set.directives.map(([name, doc], i) => {
+    // a directive that names a member: open the quotes and list the members right away
+    const value = html && set.target(name.slice(set.prefix.length))
 
     return {
       label: name,
       kind: KIND.value,
-      detail: 'Livewire',
+      detail: set.label,
       documentation: doc,
       filterText: name,
       sortText: String(i).padStart(2, '0'),
@@ -148,16 +94,24 @@ function hoisted(ts: TS, fn: ts.FunctionDeclaration) {
   return names
 }
 
-const wireKey = (ts: TS, p: ts.PropertyAssignment) => {
+/** The directive set and target of a component-argument key like `'wire:click'` */
+function directiveKey(ts: TS, sets: DirectiveSet[], p: ts.PropertyAssignment) {
   const key = ts.isStringLiteral(p.name) || ts.isIdentifier(p.name) ? p.name.text : ''
-  const directive = /^wire:(.+)$/.exec(key)?.[1]
+  const set = sets.find((d) => key.startsWith(d.prefix))
+  const target = set?.target(key.slice(set.prefix.length))
 
-  return directive && wireKind(directive)
+  return set && target ? { set, target } : undefined
 }
 
-/** what kind of completion the cursor asks for, or undefined when state members do not belong there.
- *  `quoted`: the cursor is on the bare value of a wire:* key (`'wire:click': de|`), so names go in quotes */
-function slot(ts: TS, node: ts.Node): { want: Want; quoted?: string } | undefined {
+interface Slot {
+  want: Want
+  set?: DirectiveSet
+  /** the cursor is on the bare value of a directive key (`'wire:click': de|`), so names go in quotes */
+  quoted?: string
+}
+
+/** what kind of completion the cursor asks for, or undefined when state members do not belong there */
+function slot(ts: TS, sets: DirectiveSet[], node: ts.Node): Slot | undefined {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     const p = node.parent
 
@@ -165,17 +119,17 @@ function slot(ts: TS, node: ts.Node): { want: Want; quoted?: string } | undefine
       return
     }
 
-    const want = wireKey(ts, p)
+    const found = directiveKey(ts, sets, p)
 
-    return want ? { want } : undefined
+    return found ? { want: found.target, set: found.set } : undefined
   }
 
   if (ts.isIdentifier(node)) {
     const p = node.parent
-    const key = ts.isPropertyAssignment(p) && p.initializer === node ? wireKey(ts, p) : undefined
+    const key = ts.isPropertyAssignment(p) && p.initializer === node ? directiveKey(ts, sets, p) : undefined
 
     if (key && ts.isPropertyAssignment(p)) {
-      return { want: key, quoted: p.name.getText()[0] }
+      return { want: key.target, set: key.set, quoted: p.name.getText()[0] }
     }
 
     if (ts.isPropertyAccessExpression(p) && p.name === node) {
@@ -201,7 +155,11 @@ function slot(ts: TS, node: ts.Node): { want: Want; quoted?: string } | undefine
   return undefined
 }
 
-export function edgeCompletionPlugin(ts: TS): LanguageServicePlugin {
+/** @param directivesFor the directive sets the plug-ins declare for a template */
+export function edgeCompletionPlugin(
+  ts: TS,
+  directivesFor: (fileName: string) => DirectiveSet[] = () => [],
+): LanguageServicePlugin {
   return {
     name: 'edge-state-completion',
     capabilities: { completionProvider: { triggerCharacters: ["'", '"', ':'] } },
@@ -217,28 +175,35 @@ export function edgeCompletionPlugin(ts: TS): LanguageServicePlugin {
             return undefined
           }
 
+          const sets = directivesFor(decoded[0].fsPath)
           let want: Want | undefined
+          let active: DirectiveSet | undefined
           let quote: string | undefined
           let edit: { start: Position; end: Position } | undefined
 
           if (document.languageId === 'html') {
             // the HTML view keeps attributes as typed: read the directive from the text before the cursor
             const before = document.getText({ start: { line: position.line, character: 0 }, end: position })
-            const typing = /\s(wire:[\w.:-]*)$/.exec(before)?.[1]
+            const insideTag = before.lastIndexOf('<') > before.lastIndexOf('>')
 
-            if (typing && before.lastIndexOf('<') > before.lastIndexOf('>')) {
-              return {
-                isIncomplete: false,
-                items: directiveItems(
-                  { line: position.line, character: position.character - typing.length },
-                  position,
-                  true,
-                ),
+            for (const set of sets) {
+              const prefix = escapeRegExp(set.prefix)
+              const typing = new RegExp(`\\s(${prefix}[\\w.:-]*)$`).exec(before)?.[1]
+
+              if (typing && insideTag) {
+                const start = { line: position.line, character: position.character - typing.length }
+
+                return { isIncomplete: false, items: directiveItems(set, start, position, true) }
+              }
+
+              const directive = new RegExp(`(?<![\\w-])${prefix}([a-z][\\w.-]*)\\s*=\\s*["'][^"']*$`).exec(before)?.[1]
+              want = directive ? set.target(directive) : undefined
+
+              if (want) {
+                active = set
+                break
               }
             }
-
-            const directive = /\bwire:([a-z][\w.-]*)\s*=\s*["'][^"']*$/.exec(before)?.[1]
-            want = directive ? wireKind(directive) : undefined
 
             if (!want) {
               return undefined
@@ -291,23 +256,26 @@ export function edgeCompletionPlugin(ts: TS): LanguageServicePlugin {
               }
             }
 
-            // `'wire:|'` as the key of a component argument: complete the directive name
+            // `'wire:|'` as the key of a component argument: complete the directive names
             const isKey = ts.isPropertyAssignment(node.parent) && node.parent.name === node
 
-            if (ts.isStringLiteral(node) && isKey && /^wire/.test(node.text)) {
-              return {
-                isIncomplete: false,
-                items: directiveItems(document.positionAt(node.getStart(sf) + 1), position, false),
-              }
+            const keySet =
+              ts.isStringLiteral(node) && isKey && sets.find((d) => node.text.startsWith(d.prefix.slice(0, -1)))
+
+            if (keySet) {
+              const start = document.positionAt(node.getStart(sf) + 1)
+
+              return { isIncomplete: false, items: directiveItems(keySet, start, position, false) }
             }
 
-            const found = slot(ts, node)
+            const found = slot(ts, sets, node)
 
             if (!found) {
               return undefined
             }
 
             want = found.want
+            active = found.set
             quote = found.quoted
 
             if (quote) {
@@ -346,8 +314,9 @@ export function edgeCompletionPlugin(ts: TS): LanguageServicePlugin {
               ts.isMethodSignature(decl) ||
               (type.getCallSignatures().length > 0 && !ts.isPropertyDeclaration(decl))
 
-            // wire:click & co. never call lifecycle hooks; wire:model never binds a method
-            const fitsDirective = want === 'methods' ? isMethod && !LIFECYCLE.test(name) : want === 'all' || !isMethod
+            // a directive that calls a method never lists hidden ones (lifecycle hooks); one that binds, no method
+            const callable = isMethod && !active?.isHiddenMethod?.(name)
+            const fitsDirective = want === 'methods' ? callable : want === 'all' || !isMethod
 
             if (!fitsDirective) {
               continue
@@ -368,11 +337,11 @@ export function edgeCompletionPlugin(ts: TS): LanguageServicePlugin {
           }
 
           if (want === 'methods') {
-            for (const [name, doc] of MAGIC) {
+            for (const [name, doc] of active?.extraMethods ?? []) {
               items.push({
                 label: name,
                 kind: KIND.method,
-                detail: 'Livewire',
+                detail: active?.label,
                 documentation: doc,
                 sortText: '1' + name,
               })

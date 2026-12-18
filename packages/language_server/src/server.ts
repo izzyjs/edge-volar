@@ -230,7 +230,7 @@ export function startServer() {
       [
         ...createTsServices(ts),
         createHtmlService(),
-        edgeCompletionPlugin(ts),
+        edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? []),
         edgeNavigationPlugin((f) => {
           const p = projectFor(f)
 

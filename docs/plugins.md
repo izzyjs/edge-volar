@@ -25,7 +25,7 @@ import type { EdgePlugin } from 'edge-volar/types'
 
 const plugin: EdgePlugin = {
   name: 'my-library',
-  api: 2,
+  api: 3,
   activate({ root }) {
     return { globals: ['myHelper'], emit: () => [{ path: 'my_library.d.ts', content: 'declare const myHelper: () => string' }] }
   },
@@ -38,12 +38,12 @@ nothing is installed globally: adding the library to the project is enough.
 For a plug-in that is not published yet, a project can keep it in `edge-lsp/<name>/` (a folder with a
 `package.json` that has the `edgeLsp` field). The server loads those too, without a dependency entry.
 
-## The contract (api 2)
+## The contract (api 3)
 
 ```js
 export default {
   name: 'livewire',
-  api: 2,
+  api: 3,
   activate({ root, log, outDir }) {
     // return undefined when the project does not use the library
     return {
@@ -69,9 +69,36 @@ export default {
 | `watch`                           | Project files whose change re-runs `emit`.                                                                                                                                            |
 | `views`                           | Template folders, relative to `root`. Without any, the server uses `views` from `edge-lsp.json`, else the first of `views/`, `resources/views/`.                                      |
 | `viewTypesDir`                    | Where the views codegen writes `views.d.ts` (default `outDir`). The AdonisJS plug-in puts it next to AdonisJS's own codegen, so `tsc` reads the same file.                            |
+| `directives` (api 3)              | Attributes whose value names a member of the template state, like Livewire's `wire:click`. See below.                                                                                 |
 
-`api` must be `2`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
+`api` is `3`, or `2` for a plug-in without `directives`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
 the server keeps running.
+
+### Directives
+
+A library whose attributes name state members declares them once, and the server checks and completes them in
+HTML attributes (`<button wire:click="save">`) and in component arguments (`'wire:click': 'save'`):
+
+```ts
+directives: [
+  {
+    prefix: 'wire:',
+    label: 'Livewire',
+    directives: [
+      ['wire:click', 'Call a component method on click'],
+      ['wire:model', 'Two-way binding to a property'],
+    ],
+    // what the value names, from the directive without its prefix; undefined when it is not a member
+    target: (directive) => (directive.startsWith('model') ? 'properties' : 'methods'),
+    extraMethods: [['$refresh', 'Re-render the component']],
+    isHiddenMethod: (name) => name === 'mount',
+  },
+],
+```
+
+When the template's state is strict (`stateFor` returned `strict: true`), a name that is not on the state is an
+error on the name itself, and a directive that calls a method only accepts methods. Completion lists the
+directive names after the prefix, and the matching members (plus `extraMethods`) inside the value.
 
 Prefer emitting types that point at the user's own code (`InstanceType<typeof import('../../app/livewire/counter.js').default>`)
 over copying type information: go-to-definition then lands in the real file.

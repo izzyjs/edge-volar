@@ -1,4 +1,4 @@
-export { compile, tokenize, blankHtml, wireKind, CORE_TAGS } from './src/compiler.ts'
+export { compile, tokenize, blankHtml, directivePattern, CORE_TAGS } from './src/compiler.ts'
 
 export { edgeLanguagePlugin } from './src/language_plugin.ts'
 
@@ -19,6 +19,6 @@ export {
   viewsPlugin,
 } from './src/plugins.ts'
 
-export { definePlugin, API_VERSION } from './src/define_plugin.ts'
+export { definePlugin, API_VERSION, SUPPORTED_APIS } from './src/define_plugin.ts'
 
 export type * from './src/types.ts'

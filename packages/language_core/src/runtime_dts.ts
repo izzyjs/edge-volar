@@ -57,9 +57,9 @@ type __EachItem<T> = T extends readonly (infer U)[] ? [U, number]
   : T extends Map<infer K, infer V> ? [V, K]
   : T extends Record<string, infer V> ? [V, string] : [any, any]
 declare function __e(value: unknown): void
-/** wire:click & co. name a method: only the component's methods are visible through it */
-type EdgeWireActions<T> = { [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] }
-declare function __wire<T>(state: T): EdgeWireActions<T>
+/** A directive that calls a method (Livewire's wire:click...): only the state's methods are visible through it */
+type EdgeStateMethods<T> = { [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] }
+declare function __methods<T>(state: T): EdgeStateMethods<T>
 declare function __each<T>(value: T): Iterable<__EachItem<T>>
 declare function __loose(state: any): any
 declare function __slot(...args: any[]): void

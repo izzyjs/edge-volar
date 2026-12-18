@@ -45,3 +45,28 @@ test.group('compile', () => {
     assert.include(html, '<b>x</b>')
   })
 })
+
+test.group('compile: plug-in directives', () => {
+  const directives = [
+    {
+      prefix: 'wire:',
+      label: 'Test',
+      directives: [],
+      target: (d: string) => (d.startsWith('model') ? ('properties' as const) : ('methods' as const)),
+    },
+  ]
+
+  test('checks the member a directive names when the state is strict', ({ assert }) => {
+    const source = `<button wire:click="save">s</button>\n@ui.button({ 'wire:model': 'title' })\n@end\n`
+    const gen = compile(source, { stateType: 'State', strictState: true, directives })
+    assert.include(gen.text, '__methods(__state).save;')
+    assert.include(gen.text, '__state.title;')
+    const check = gen.mappings.find((m) => gen.text.slice(m.generatedOffsets[0]).startsWith('save;'))
+    assert.equal(source.slice(check?.sourceOffsets[0], (check?.sourceOffsets[0] ?? 0) + 4), 'save')
+  })
+
+  test('leaves directives alone when the state is loose', ({ assert }) => {
+    const gen = compile('<button wire:click="save">s</button>\n', { directives })
+    assert.notInclude(gen.text, '__methods')
+  })
+})

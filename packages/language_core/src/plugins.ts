@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { API_VERSION } from './define_plugin.ts'
+import { SUPPORTED_APIS } from './define_plugin.ts'
 import { RUNTIME_DTS, EDGE_GLOBALS } from './runtime_dts.ts'
 import { viewTypes, listViews } from './views_codegen.ts'
-import type { CompileContext, EdgePlugin, LoadedPlugin } from './types.ts'
+import type { CompileContext, DirectiveSet, EdgePlugin, LoadedPlugin } from './types.ts'
 
 /** Where the server writes its .d.ts: inside node_modules, so no project needs a .gitignore entry for it. */
 export const OUT_DIR = 'node_modules/.edge-lsp'
@@ -99,8 +99,8 @@ export async function loadPlugins(
     try {
       const plugin = ((await import(pathToFileURL(entry).href)) as { default?: EdgePlugin }).default
 
-      if (plugin?.api !== API_VERSION) {
-        log(`[edge-lsp] ${pkg}: api ${plugin?.api} is not supported (expected ${API_VERSION})`)
+      if (!plugin || !SUPPORTED_APIS.includes(plugin.api)) {
+        log(`[edge-lsp] ${pkg}: api ${plugin?.api} is not supported (expected ${SUPPORTED_APIS.join(' or ')})`)
         continue
       }
 
@@ -151,16 +151,22 @@ export function contextFor(
   plugins: LoadedPlugin[],
   componentTags: Record<string, string>,
 ): CompileContext {
-  const ctx: CompileContext & { globals: string[]; tags: NonNullable<CompileContext['tags']> } = {
+  const ctx: CompileContext & {
+    globals: string[]
+    tags: NonNullable<CompileContext['tags']>
+    directives: DirectiveSet[]
+  } = {
     componentTags,
     globals: [...EDGE_GLOBALS],
     tags: {},
+    directives: [],
     component: /(^|\/)components\//.test(relPath),
   }
 
   for (const plugin of plugins) {
     Object.assign(ctx.tags, plugin.tags ?? {})
     ctx.globals.push(...(plugin.globals ?? []))
+    ctx.directives.push(...(plugin.directives ?? []))
     const state = plugin.stateFor?.(relPath)
 
     if (state && !ctx.stateType) {

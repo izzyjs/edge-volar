@@ -52,8 +52,8 @@ const FULL: CodeInformation = {
   format: false,
 }
 
-// wire:* checks: the source span is also the string the user typed, completion there comes from the server
-const WIRE: CodeInformation = {
+// directive checks: the source span is also the string the user typed, completion there comes from the server
+const DIRECTIVE: CodeInformation = {
   verification: true,
   completion: false,
   semantic: true,
@@ -62,26 +62,12 @@ const WIRE: CodeInformation = {
   format: false,
 }
 
-// what a Livewire directive's value names: `wire:model*` a property, other `wire:<event>` a method;
-// the remaining directives take selectors, durations or expressions, never a member of the component
-const WIRE_OTHER =
-  /^(key|ignore|loading|target|dirty|offline|poll|navigate|transition|stream|replace|show|text|current|cloak|ref|confirm|id|sort)\b/
+/** `wire:click="increment"` (HTML attribute) and `'wire:click': 'increment'` (component argument) for a prefix */
+export function directivePattern(prefix: string): RegExp {
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** What the value of a `wire:<directive>` names on the component, if anything. */
-export function wireKind(directive: string): 'properties' | 'methods' | undefined {
-  if (/^model(\.|$)/.test(directive)) {
-    return 'properties'
-  }
-
-  if (/^[a-z]/.test(directive) && !WIRE_OTHER.test(directive)) {
-    return 'methods'
-  }
-
-  return undefined
+  return new RegExp(`(?<![\\w-])${escaped}([a-z][\\w.-]*)['"]?\\s*[=:]\\s*(['"])([^'"]*)\\2`, 'g')
 }
-
-// `wire:click="increment"` (HTML) and `'wire:click': 'increment'` (component args)
-const WIRE_ATTR = /\bwire:([a-z][\w.-]*)['"]?\s*[=:]\s*(['"])([^'"]*)\2/g
 
 function lineStarts(text: string) {
   const starts = [0]
@@ -484,22 +470,27 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
 
   pieces.push(...body)
 
-  // Livewire: the member a wire:* directive names must exist on the component (and be a method for actions).
-  // Mapped onto the name inside the quotes, so errors, hover and Ctrl+click land on it.
+  // A directive whose value names a state member (Livewire's wire:click, wire:model...): the member must exist, and
+  // be a method where the directive calls one. Mapped onto the name inside the quotes, so errors, hover and
+  // Ctrl+click land on it.
   if (ctx.strictState) {
-    for (const m of source.matchAll(WIRE_ATTR)) {
-      const kind = wireKind(m[1])
-      const name = kind && /^\s*([A-Za-z_]\w*)\s*(?:\(|\.|$)/.exec(m[3])?.[1]
+    for (const set of ctx.directives ?? []) {
+      for (const m of source.matchAll(directivePattern(set.prefix))) {
+        const target = set.target(m[1])
+        const name = target && /^\s*([A-Za-z_]\w*)\s*(?:\(|\.|$)/.exec(m[3])?.[1]
 
-      if (!name) {
-        continue
-      } // `$refresh`, `{{ dynamic }}`, empty
+        // `$refresh`, `{{ dynamic }}`, empty: nothing to check
+        if (!name) {
+          continue
+        }
 
-      const at = m.index + m[0].length - 1 - m[3].length + m[3].indexOf(name)
-      // the error must start on the mapped name, or Volar drops it: hence `__wire(__state).name`, not `__wire(__state.name)`
-      push(kind === 'methods' ? '__wire(__state).' : '__state.')
-      push(name, at, WIRE)
-      push(';\n')
+        const at = m.index + m[0].length - 1 - m[3].length + m[3].indexOf(name)
+
+        // the error must start on the mapped name, or Volar drops it: `__methods(__state).name`, not `__methods(__state.name)`
+        push(target === 'methods' ? '__methods(__state).' : '__state.')
+        push(name, at, DIRECTIVE)
+        push(';\n')
+      }
     }
   }
 
