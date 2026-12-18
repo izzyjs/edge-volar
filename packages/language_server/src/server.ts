@@ -1,0 +1,275 @@
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { createConnection, createServer, createTypeScriptProject } from '@volar/language-server/node.js'
+import {
+  OUT_DIR,
+  configPlugin,
+  contextFor,
+  edgeLanguagePlugin,
+  listComponentTags,
+  loadPlugins,
+  sync,
+  viewsDirs,
+  viewsPlugin,
+  type CompileContext,
+  type LoadedPlugin,
+} from 'edge-volar'
+import ownTs from 'typescript'
+import { create as createHtmlService } from 'volar-service-html'
+import { create as createTsServices } from 'volar-service-typescript'
+import { URI } from 'vscode-uri'
+import { edgeCompletionPlugin } from './completion.ts'
+import { edgeNavigationPlugin } from './navigation.ts'
+import type { CompletionItem } from '@volar/language-server'
+
+/** One per project (a folder with tsconfig.json): its plug-ins, template folders and component tags. */
+interface Project {
+  root: string
+  plugins: LoadedPlugin[]
+  views: string[]
+  tagCache: { at: number; tags: Record<string, string> }
+}
+
+const SKIP = new Set(['node_modules', '.git', 'dist', 'build'])
+
+/** Prefer the project's own TypeScript (same version as `tsc` and the user's tsserver); fall back to the bundled one. */
+function tsFor(dir: string): typeof ownTs {
+  try {
+    return createRequire(path.join(dir, 'package.json'))('typescript') as typeof ownTs
+  } catch {
+    return ownTs
+  }
+}
+
+function findProjectRoots(dir: string, depth = 0, out: string[] = []) {
+  if (fs.existsSync(path.join(dir, 'tsconfig.json'))) {
+    out.push(dir)
+  }
+
+  if (depth >= 4) {
+    return out
+  }
+
+  let entries: fs.Dirent[] = []
+
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return out
+  }
+
+  for (const entry of entries) {
+    if (entry.isDirectory() && !SKIP.has(entry.name) && !entry.name.startsWith('.')) {
+      findProjectRoots(path.join(dir, entry.name), depth + 1, out)
+    }
+  }
+
+  return out
+}
+
+/** Not an auto-import suggestion, nor the generated glue. */
+function isTemplateScope(item: CompletionItem) {
+  const data = item.data as { original?: { data?: { originalItem?: { source?: string } } } } | undefined
+
+  return !data?.original?.data?.originalItem?.source && !item.label.startsWith('__')
+}
+
+export function startServer() {
+  const connection = createConnection()
+  const server = createServer(connection)
+  const log = (message: string) => connection.console.log(message)
+  const projects = new Map<string, Project>()
+  let workspaceRoot = process.cwd()
+
+  /** the deepest known project folder that contains the file (monorepos, nested apps) */
+  const projectFor = (fileName: string) => {
+    let best: Project | undefined
+
+    for (const p of projects.values()) {
+      const inside = (fileName + path.sep).startsWith(p.root + path.sep)
+
+      if (inside && (!best || p.root.length > best.root.length)) {
+        best = p
+      }
+    }
+
+    return best
+  }
+
+  const getCtx = (fileName: string): CompileContext => {
+    const p = projectFor(fileName)
+
+    if (!p) {
+      return {}
+    }
+
+    // first folder wins on a clash, as in viewsDirs
+    if (Date.now() - p.tagCache.at > 2000) {
+      p.tagCache = { at: Date.now(), tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)) }
+    }
+
+    return contextFor(p.root, path.relative(p.root, fileName).split(path.sep).join('/'), p.plugins, p.tagCache.tags)
+  }
+
+  // Volar returns the hoisted binding (`const { count } = __state`, mapped back to the first use) next to the real
+  // declaration, so Ctrl+click would open a peek that includes the cursor itself instead of jumping.
+  // Drop results that point at the position that was asked about.
+  const onDefinition = connection.onDefinition.bind(connection)
+  connection.onDefinition = (handler) =>
+    onDefinition(async (params, ...rest) => {
+      const result = await handler(params, ...rest)
+
+      if (!Array.isArray(result)) {
+        return result
+      }
+
+      const { line, character } = params.position
+
+      const covers = (uri: string, r: { start: typeof params.position; end: typeof params.position }) =>
+        uri === params.textDocument.uri &&
+        (r.start.line < line || (r.start.line === line && r.start.character <= character)) &&
+        (r.end.line > line || (r.end.line === line && r.end.character >= character))
+
+      const kept = result.filter((d) =>
+        'targetUri' in d ? !covers(d.targetUri, d.targetSelectionRange) : !covers(d.uri, d.range),
+      )
+
+      return (kept.length ? kept : result) as typeof result
+    })
+
+  // A template cannot import anything: TypeScript's auto-import suggestions (`count` from node:console, ...) would
+  // insert an `import` into the generated code, which maps to nothing in the .edge file. Drop them, and the
+  // generated glue (`__e`, `__state`, `__render`, ...), which is not part of the template's scope.
+  const onCompletion = connection.onCompletion.bind(connection)
+  connection.onCompletion = (handler) =>
+    onCompletion(async (params, ...rest) => {
+      const result = await handler(params, ...rest)
+
+      if (!result || !params.textDocument.uri.endsWith('.edge')) {
+        return result
+      }
+
+      if (Array.isArray(result)) {
+        return result.filter(isTemplateScope)
+      }
+
+      if (result && 'items' in result) {
+        return { ...result, items: result.items.filter(isTemplateScope) }
+      }
+
+      return result
+    })
+
+  connection.listen()
+
+  connection.onInitialize(async (params) => {
+    const folder = params.workspaceFolders?.[0]?.uri ?? params.rootUri
+
+    if (folder) {
+      workspaceRoot = URI.parse(folder).fsPath
+    }
+
+    const trusted = (params.initializationOptions as { trusted?: boolean } | undefined)?.trusted !== false
+    const ts = tsFor(workspaceRoot)
+    log(`[edge-lsp] TypeScript ${ts.version}`)
+    const roots = findProjectRoots(workspaceRoot)
+
+    if (!roots.length) {
+      roots.push(workspaceRoot)
+    }
+
+    for (const root of roots) {
+      // views writes generated files into the project, so like the plug-ins it waits for a trusted workspace
+      const plugins = [configPlugin(root), ...(await loadPlugins(root, { trusted, log }))].filter(
+        (p): p is LoadedPlugin => !!p,
+      )
+
+      if (trusted) {
+        plugins.push(viewsPlugin(root, plugins))
+      }
+
+      projects.set(root, { root, plugins, views: viewsDirs(root, plugins), tagCache: { at: 0, tags: {} } })
+      const rel = path.relative(workspaceRoot, root) || '.'
+
+      if (trusted) {
+        const names = plugins.map((p) => p.name).join(', ') || 'no plug-ins'
+        log(`[edge-lsp] project ${rel}: synced ${sync(root, plugins).length} files into ${OUT_DIR} (${names})`)
+      } else {
+        log(`[edge-lsp] project ${rel}: untrusted workspace, plug-ins disabled`)
+      }
+    }
+
+    return server.initialize(
+      params,
+      createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
+        // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
+        // become root files of the project, so the tsconfig needs no change.
+        const base = projectHost.getScriptFileNames.bind(projectHost)
+
+        if (configFileName) {
+          const dir = path.join(path.dirname(configFileName), OUT_DIR)
+          projectHost.getScriptFileNames = () => {
+            const names = base()
+
+            if (!fs.existsSync(dir)) {
+              return names
+            }
+
+            const extra = fs
+              .readdirSync(dir)
+              .filter((f) => f.endsWith('.d.ts'))
+              .map((f) => path.join(dir, f).replaceAll('\\', '/'))
+
+            return [...names, ...extra.filter((f) => !names.includes(f))]
+          }
+        }
+
+        return { languagePlugins: [edgeLanguagePlugin(getCtx)] }
+      }),
+      [
+        ...createTsServices(ts),
+        createHtmlService(),
+        edgeCompletionPlugin(ts),
+        edgeNavigationPlugin((f) => {
+          const p = projectFor(f)
+
+          return p && { views: p.views, componentTags: p.tagCache.tags }
+        }),
+      ],
+    )
+  })
+
+  connection.onInitialized(() => {
+    server.initialized()
+    // Volar caches every file it reads; without these watchers an edited (and saved) component class keeps its old
+    // text in the server, so types and go-to positions in the templates go stale
+    server.fileWatcher.watchFiles(['**/*.{ts,tsx,mts,cts,js,mjs,cjs,json,edge}'])
+    // a saved .edge may change its @ts Props, a saved .ts what a plug-in emits: sync that project again
+    const pending = new Map<string, NodeJS.Timeout>()
+    server.fileWatcher.onDidChangeWatchedFiles(({ changes }) => {
+      for (const change of changes) {
+        const file = URI.parse(change.uri).fsPath
+
+        if (!/\.(ts|mts|cts|edge)$/.test(file) || /[\\/](node_modules|\.adonisjs)[\\/]/.test(file)) {
+          continue
+        }
+
+        const p = projectFor(file)
+
+        if (!p || pending.has(p.root)) {
+          continue
+        }
+
+        const timer = setTimeout(() => {
+          pending.delete(p.root)
+          sync(p.root, p.plugins)
+        }, 400)
+
+        pending.set(p.root, timer)
+      }
+    })
+  })
+
+  connection.onShutdown(server.shutdown)
+}
