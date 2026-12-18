@@ -1,0 +1,81 @@
+# Edge Volar
+
+<br />
+
+[![GitHub Actions][gh-workflow-image]][gh-workflow-url] ![TypeScript][typescript-image] [![License][license-image]](LICENSE.md)
+
+## Introduction
+
+A language server for [Edge](https://edgejs.dev) templates, built on [Volar](https://volarjs.dev). Every `.edge`
+file becomes TypeScript behind the scenes, so the editor type-checks what you write between `{{ }}` and in tag
+arguments: errors on the exact column, completion, hover and go-to-definition, plus HTML support around it.
+
+The core only knows Edge: the template syntax, edge.js globals, `@component` and props declared in the template
+itself. Frameworks and libraries teach it the rest through plug-ins found in the project's dependencies, and
+AdonisJS is one of them.
+
+```edge
+{{-- @ts
+  import type { Post } from '#models/post'
+  export interface Props {
+    post: Post
+    compact?: boolean
+  }
+--}}
+<h2>{{ post.title }}</h2>
+{{ post.titel }}   {{-- Property 'titel' does not exist on type 'Post' --}}
+```
+
+## Packages
+
+| Package | Path | What it is |
+| --- | --- | --- |
+| [`edge-volar`](packages/language_core) | `packages/language_core` | Edge to TypeScript virtual code, the Volar language plug-in and the plug-in API |
+| [`edge-volar-lsp`](packages/language_server) | `packages/language_server` | The language server, `edge-volar-lsp --stdio` for any LSP client |
+| [`edge-volar-adonis`](packages/adonis) | `packages/adonis` | AdonisJS globals, `resources/views` and typed `view.render()` |
+| [`vscode-edge-volar`](packages/vscode) | `packages/vscode` | The VS Code extension |
+
+## Examples
+
+| Example | What it shows |
+| --- | --- |
+| [`examples/plain_edge`](examples/plain_edge) | edge.js without a framework: `@ts` Props, `@component` checks, typed edge.js globals |
+| [`examples/adonis_hypermedia`](examples/adonis_hypermedia) | The AdonisJS Hypermedia starter kit with `edge-volar-adonis` |
+| [`examples/adonis_livewire`](examples/adonis_livewire) | AdonisJS with `adonisjs-livewire` and Izzy UI |
+
+## Plug-ins
+
+A dependency whose `package.json` has an `edgeLsp` field is a plug-in. It can declare globals, the type of a
+template's state, extra tags and template folders. See [docs/plugins.md](docs/plugins.md).
+
+## Development
+
+Requires Node.js 24.
+
+```sh
+npm install
+npm run setup:examples   # builds the packages, runs the AdonisJS codegen in the examples
+npm test
+```
+
+| Script | What it does |
+| --- | --- |
+| `npm run build` | Builds every package (core first) |
+| `npm test` | Japa suites: `language_core`, `language_server`, `examples`, `adonis`, `vscode` |
+| `npm run typecheck` | `tsc` over every package, from the sources |
+| `npm run lint` / `npm run format` | oxlint and oxfmt |
+
+To try the extension, open this folder in VS Code, run `npm run build -w vscode-edge-volar` and press F5: the
+launch configurations open each example in an Extension Development Host.
+
+Packages are tested from their TypeScript sources through the `source` export condition, so no build is needed
+between a change and `npm test`.
+
+## License
+
+Edge Volar is available under the [MIT license](LICENSE.md).
+
+[gh-workflow-image]: https://img.shields.io/github/actions/workflow/status/izzyjs/edge-volar/checks.yml?branch=main&style=for-the-badge
+[gh-workflow-url]: https://github.com/izzyjs/edge-volar/actions/workflows/checks.yml
+[typescript-image]: https://img.shields.io/badge/TypeScript-294E80.svg?style=for-the-badge&logo=typescript
+[license-image]: https://img.shields.io/github/license/izzyjs/edge-volar?style=for-the-badge
