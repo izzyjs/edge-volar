@@ -1,5 +1,16 @@
 # edge-volar-lsp
 
+## 0.4.0
+
+### Minor Changes
+
+- [#19](https://github.com/izzyjs/edge-volar/pull/19) [`3608290`](https://github.com/izzyjs/edge-volar/commit/360829051c2a7073170e80c295c1546e49c7c351) Thanks [@lncitador](https://github.com/lncitador)! - Add Edge syntax diagnostics (unclosed block tags, parens, and mustaches), LSP completions for Edge tags, component tags, view paths, and custom elements, VS Code HTML auto-close/rename participants, structural `.edge` snippets, clickable template links in `.ts`/`.js` files, and expanded documentation.
+
+### Patch Changes
+
+- Updated dependencies [[`3608290`](https://github.com/izzyjs/edge-volar/commit/360829051c2a7073170e80c295c1546e49c7c351)]:
+  - edge-volar@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
