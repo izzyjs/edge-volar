@@ -13,7 +13,7 @@ const home = path.join(views, 'pages/home.edge')
 const counterSrc = fs.readFileSync(counter, 'utf8')
 const homeSrc = fs.readFileSync(home, 'utf8')
 
-test.group('example: AdonisJS + Livewire + edge-tags', (group) => {
+test.group('example: AdonisJS + Livewire + edge-tags + Izzy UI', (group) => {
   let server: Server
 
   const messages = async (file: string, text?: string) => {
@@ -35,7 +35,7 @@ test.group('example: AdonisJS + Livewire + edge-tags', (group) => {
   test('loads the plug-ins the installed packages publish', ({ assert }) => {
     const project = server.logs.find((l) => l.includes('project .')) ?? ''
 
-    for (const name of ['livewire', 'edge-tags', 'adonis']) {
+    for (const name of ['livewire', 'edge-tags', 'izzy-ui', 'adonis']) {
       assert.include(project, name)
     }
   })
@@ -79,7 +79,7 @@ test.group('example: AdonisJS + Livewire + edge-tags', (group) => {
   })
 
   test('edge-tags elements are typed in their scope and open their component', async ({ assert }) => {
-    const edited = counterSrc.replace('<ul>', '<x-ui.button :tone="stpe" label="Hi {{ step }}" />\n  <ul>')
+    const edited = counterSrc.replace('<ul>', '<x-ui.button :tone="stpe" title="Hi {{ step }}" />\n  <ul>')
     const found = await messages(counter, edited)
     assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'stpe')) && /Counter/.test(d.message)))
     assert.lengthOf(found, 1, found.map((d) => d.message).join(' | '))
@@ -87,5 +87,28 @@ test.group('example: AdonisJS + Livewire + edge-tags', (group) => {
     const uri = server.open(counter, edited)
     const toComponent = await server.definitions(uri, positionOf(edited, '<x-ui.button', 5))
     assert.isTrue(toComponent.some((d) => targetOf(d).endsWith('components/ui/button.edge')))
+  })
+
+  test('Izzy UI checks component props and completes their values', async ({ assert }) => {
+    const edited = counterSrc
+      .replace("size: 'md'", "size: 'xl'")
+      .replace("appearance: 'outline'", "apperance: 'outline'")
+      .replace(
+        '<ul>',
+        '<x-ui.button tone="roxo" aria-label="Save" />\n  <x-ui.menu trigger="Actions" bogus="1" />\n  <ul>',
+      )
+
+    const found = await messages(counter, edited)
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, "size: 'xl'")) && /xl/.test(d.message)))
+    assert.isTrue(
+      found.some((d) => d.at === at(positionOf(edited, "apperance: 'outline'")) && /apperance/.test(d.message)),
+    )
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'tone="roxo"')) && /roxo/.test(d.message)))
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'bogus="1"')) && /bogus/.test(d.message)))
+    assert.lengthOf(found, 4, found.map((d) => d.message).join(' | '))
+
+    const uri = server.open(counter, counterSrc)
+    const tones = await server.completions(uri, positionOf(counterSrc, "tone: 'brand'", 7))
+    assert.includeMembers(tones, ['brand', 'neutral', 'danger', 'success', 'warning', 'info'])
   })
 })

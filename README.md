@@ -37,11 +37,11 @@ AdonisJS is one of them.
 
 ## Examples
 
-| Example                                                    | What it shows                                                                                                                                               |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`examples/plain_edge`](examples/plain_edge)               | edge.js without a framework: `@ts` Props, `@component` checks, typed edge.js globals                                                                        |
-| [`examples/adonis_hypermedia`](examples/adonis_hypermedia) | The AdonisJS Hypermedia starter kit with `edge-volar-adonis`                                                                                                |
-| [`examples/adonis_livewire`](examples/adonis_livewire)     | AdonisJS with `adonisjs-livewire`, `@izzyjs/edge-tags` and Izzy UI: `wire:*`, `<livewire:...>` and `<x-...>` checked by the plug-ins those packages publish |
+| Example                                                    | What it shows                                                                                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`examples/plain_edge`](examples/plain_edge)               | edge.js without a framework: `@ts` Props, `@component` checks, typed edge.js globals                                                                                                 |
+| [`examples/adonis_hypermedia`](examples/adonis_hypermedia) | The AdonisJS Hypermedia starter kit with `edge-volar-adonis`                                                                                                                         |
+| [`examples/adonis_livewire`](examples/adonis_livewire)     | AdonisJS with `adonisjs-livewire`, `@izzyjs/edge-tags` and `@izzyjs/ui`: `wire:*`, `<livewire:...>`, `<x-...>` and UI component props checked by the plug-ins those packages publish |
 
 ## Plug-ins
 
