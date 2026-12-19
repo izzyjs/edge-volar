@@ -1,0 +1,112 @@
+name: Release
+
+# Every push to main runs the changesets action:
+# - with pending changesets (.changeset/*.md), it opens or updates a
+#   "chore: version packages" pull request that bumps all four packages in
+#   lockstep (fixed group) and writes their changelogs;
+# - once that pull request is merged, it publishes edge-volar, edge-volar-lsp
+#   and edge-volar-adonis to npm, tags all four packages, packages
+#   vscode-edge-volar (.vsix), attaches it to the GitHub Release, and publishes
+#   it to the VS Code Marketplace (VSCE_PAT) and Open VSX (OVSX_PAT).
+#
+# npm publishing uses Trusted Publishing (OIDC): no NPM_TOKEN secret is stored
+# in GitHub. On npmjs.com, configure Trusted Publisher (GitHub Actions, repo
+# izzyjs/edge-volar, workflow release.yml) on edge-volar, edge-volar-lsp and
+# edge-volar-adonis after the initial 0.1.0 publish. Keep this file name.
+
+on:
+  push:
+    branches: [main]
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # version commits, release tags and .vsix release assets
+      pull-requests: write # the "chore: version packages" pull request
+      id-token: write # npm Trusted Publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted Publishing needs npm 11.5.1 or newer. Pinned to 11.x: npm 12
+      # dropped the --git-checks flag that changesets passes to npm publish.
+      - name: Upgrade npm for OIDC trusted publishing
+        run: npm install -g npm@11.19.0
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format
+      - run: npm run typecheck
+      - run: npm run setup:examples
+      - run: npm test
+
+      - name: Open the version pull request or publish
+        id: changesets
+        uses: changesets/action@v1
+        with:
+          version: npm run version-packages
+          publish: npm run release
+          commit: 'chore: version packages'
+          title: 'chore: version packages'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
+
+      - name: Package VS Code extension
+        id: vscode
+        if: steps.changesets.outputs.published == 'true'
+        run: |
+          npm run package -w vscode-edge-volar
+          version=$(node -p "require('./packages/vscode/package.json').version")
+          vsix="packages/vscode/vscode-edge-volar-${version}.vsix"
+          test -f "$vsix"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "vsix=$vsix" >> "$GITHUB_OUTPUT"
+
+      - name: Attach VSIX to GitHub Release
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="vscode-edge-volar@${{ steps.vscode.outputs.version }}"
+          vsix="${{ steps.vscode.outputs.vsix }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$vsix" --clobber
+          else
+            gh release create "$tag" "$vsix" --title "$tag" --generate-notes
+          fi
+
+      - name: Publish VS Code extension to Visual Studio Marketplace
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -n "$VSCE_PAT" ]; then
+            npx --no-install vsce publish --packagePath "${{ steps.vscode.outputs.vsix }}" -p "$VSCE_PAT"
+          else
+            echo "::notice::VSCE_PAT secret is not set; skipping Visual Studio Marketplace publish."
+          fi
+
+      - name: Publish VS Code extension to Open VSX
+        if: steps.changesets.outputs.published == 'true'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            npx --no-install ovsx publish "${{ steps.vscode.outputs.vsix }}" -p "$OVSX_PAT"
+          else
+            echo "::notice::OVSX_PAT secret is not set; skipping Open VSX publish."
+          fi
