@@ -231,6 +231,46 @@ test.group('language server: plug-ins installed while it runs', () => {
   })
 })
 
+test.group('language server: plug-in manifests rewritten while it runs', () => {
+  test('a watched manifest that changes a template state recompiles the open template', async ({ assert }) => {
+    const root = copyFixture()
+    const manifest = path.join(root, 'fixture.json')
+    // the manifest does not type counter.edge yet, as Livewire's components.json before the codegen records its view
+    fs.writeFileSync(manifest, JSON.stringify({ typed: [] }))
+    const server = await startServer(root)
+    const file = path.join(root, 'resources/views/counter.edge')
+    const src = fs.readFileSync(file, 'utf8')
+    const contt = at(positionOf(src, 'contt'))
+    const uri = server.open(file)
+
+    const errorsAt = async () => {
+      const found = await server.diagnostics(uri)
+
+      return found.map((d) => at(d.range.start))
+    }
+
+    try {
+      const before = await errorsAt()
+      assert.notInclude(before, contt)
+
+      fs.writeFileSync(manifest, JSON.stringify({ typed: ['counter.edge'] }))
+      await server.saved([manifest])
+
+      let found: string[] = []
+
+      for (let i = 0; i < 30 && !found.includes(contt); i++) {
+        await new Promise((r) => setTimeout(r, 200))
+        found = await errorsAt()
+      }
+
+      assert.include(found, contt)
+    } finally {
+      await server.stop()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 test.group('language server (Restricted Mode)', () => {
   test('loads no plug-in, writes nothing and still answers', async ({ assert }) => {
     const root = copyFixture()

@@ -33,7 +33,12 @@ export default {
       ],
       // edge-tags-like elements: <x-ui.button size="sm" /> is the component components/ui/button
       elements: [{ prefix: 'x-', tag: 'component', name: 'view', disks: true, slot: 'x-slot', verbatim: ['wire:'] }],
-      stateFor: (rel) => (rel.endsWith('counter.edge') ? { type: 'CounterState', strict: true } : undefined),
+      // like Livewire's components.json: fixture.json may list the typed views (default: counter.edge)
+      stateFor: (rel) => {
+        const manifest = path.join(root, 'fixture.json')
+        const typed = fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, 'utf8')).typed ?? ['counter.edge']) : ['counter.edge']
+        return typed.some((view) => rel.endsWith(view)) ? { type: 'CounterState', strict: true } : undefined
+      },
     }
   },
 }

@@ -328,6 +328,9 @@ export function startServer() {
           void reloadProject(p)
         } else {
           reportWritten(sync(p.root, p.plugins))
+          // what a plug-in watches (Livewire's components.json) can change a template's state type: compile the open
+          // templates again, or they keep the context they were compiled with
+          recompileOpen(p)
         }
       }, 400)
 
