@@ -7,12 +7,13 @@ name: Release
 # - once that pull request is merged, it publishes edge-volar, edge-volar-lsp
 #   and edge-volar-adonis to npm, tags all four packages, packages
 #   vscode-edge-volar (.vsix), attaches it to the GitHub Release, and publishes
-#   it to the VS Code Marketplace (VSCE_PAT) and Open VSX (OVSX_PAT).
+#   it to the VS Code Marketplace (OIDC Trusted Publishing) and Open VSX (OVSX_PAT).
 #
-# npm publishing uses Trusted Publishing (OIDC): no NPM_TOKEN secret is stored
-# in GitHub. On npmjs.com, configure Trusted Publisher (GitHub Actions, repo
-# izzyjs/edge-volar, workflow release.yml) on edge-volar, edge-volar-lsp and
-# edge-volar-adonis after the initial 0.1.0 publish. Keep this file name.
+# npm and VS Code Marketplace publishing both use Trusted Publishing (OIDC):
+# no NPM_TOKEN or VSCE_PAT secrets are needed. Configure Trusted Publisher for
+# GitHub Actions (repo izzyjs/edge-volar, workflow release.yml) on npmjs.com
+# (edge-volar, edge-volar-lsp, edge-volar-adonis) and on the Visual Studio
+# Marketplace publisher (izzyjs). Keep this file name.
 
 on:
   push:
@@ -91,14 +92,7 @@ jobs:
 
       - name: Publish VS Code extension to Visual Studio Marketplace
         if: steps.changesets.outputs.published == 'true'
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if [ -n "$VSCE_PAT" ]; then
-            npx --no-install vsce publish --packagePath "${{ steps.vscode.outputs.vsix }}" -p "$VSCE_PAT"
-          else
-            echo "::notice::VSCE_PAT secret is not set; skipping Visual Studio Marketplace publish."
-          fi
+        run: npx --no-install vsce publish --oidc --packagePath "${{ steps.vscode.outputs.vsix }}"
 
       - name: Publish VS Code extension to Open VSX
         if: steps.changesets.outputs.published == 'true'
