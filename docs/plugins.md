@@ -134,6 +134,19 @@ tags: { livewire: { block: true, seekable: true, call: '__livewire' } },
 emit: () => [{ path: 'livewire.d.ts', content: 'declare function __livewire<K extends keyof LivewireState>(name: K, props?: Partial<LivewireState[K]>): void' }],
 ```
 
+When a type has to be copied rather than pointed at (data a method builds, like Livewire's `render()` data), put a
+`// @source <file>:<line>:<column>` comment (1-based, the file relative to the emitted one) on the line right above
+the declaration: go-to-definition then lands there instead of on the copy.
+
+```ts
+interface LivewireState {
+  'transactions.index': {
+    // @source ../../app/livewire/transactions/index.ts:31:7
+    transactions: { id: number; company: string }[]
+  }
+}
+```
+
 Prefer emitting types that point at the user's own code (`InstanceType<typeof import('../../app/livewire/counter.js').default>`)
 over copying type information: go-to-definition then lands in the real file.
 

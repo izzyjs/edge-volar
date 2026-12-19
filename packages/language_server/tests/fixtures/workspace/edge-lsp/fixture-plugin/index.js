@@ -13,7 +13,13 @@ export default {
       emit: () => {
         const manifest = path.join(root, 'fixture.json')
         const version = fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, 'utf8')).version : 0
-        const state = "type CounterState = InstanceType<typeof import('../../app/counter.js').default>"
+        // `total` is copied from app/counter.ts (like Livewire's render() data): `// @source` points back at it
+        const state = [
+          "type CounterState = InstanceType<typeof import('../../app/counter.js').default> & {",
+          '  // @source ../../app/counter.ts:2:3',
+          '  total: number',
+          '}',
+        ].join('\n')
         return [{ path: 'fixture.d.ts', content: `// manifest ${version}\n${state}\n` }]
       },
       // Livewire-like attributes: wire:click names a method, wire:model a property, wire:key nothing
