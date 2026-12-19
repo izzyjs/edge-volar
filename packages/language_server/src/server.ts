@@ -22,6 +22,8 @@ import { create as createHtmlService } from 'volar-service-html'
 import { create as createTsServices } from 'volar-service-typescript'
 import { URI } from 'vscode-uri'
 import { edgeCompletionPlugin } from './completion.ts'
+import { edgeDiagnosticsPlugin } from './diagnostics.ts'
+import { edgeTagCompletionPlugin } from './edge_completions.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
 import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
 import type { CompletionItem } from '@volar/language-server'
@@ -323,8 +325,25 @@ export function startServer() {
         }
       }),
       [
+        edgeTagCompletionPlugin((f) => {
+          const p = projectFor(f)
+
+          if (!p) {
+            return undefined
+          }
+
+          const ctx = getCtx(f)
+
+          return {
+            tags: ctx.tags ?? {},
+            componentTags: ctx.componentTags ?? {},
+            viewNames: ctx.viewNames ?? new Set(),
+            elements: ctx.elements ?? [],
+          }
+        }),
         ...createTsServices(ts),
         createHtmlService(),
+        edgeDiagnosticsPlugin(),
         edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? []),
         edgeNavigationPlugin((f) => {
           const p = projectFor(f)

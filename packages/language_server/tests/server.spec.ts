@@ -142,7 +142,40 @@ test.group('language server (trusted workspace)', (group) => {
     const edited = src.replace('{{ item.name }}', '{{ item.')
     server.change(uri, edited)
     const labels = await server.completions(uri, positionOf(edited, '{{ item.', 8))
+    server.change(uri, src)
     assert.includeMembers(labels, ['name', 'id'])
+  })
+
+  test('reports an error when a non-self-closing block tag misses @end', async ({ assert }) => {
+    const edited = '<div>\n  @ui.button({ tone: "primary" })\n    Label\n</div>\n'
+    server.change(uri, edited)
+    const found = await server.diagnostics(uri)
+    server.change(uri, src)
+    const unclosed = found.find((d) => /Unclosed tag "@ui\.button"/.test(d.message))
+    assert.exists(unclosed, JSON.stringify(found))
+    assert.equal(unclosed && at(unclosed.range.start), at(positionOf(edited, '@ui.button')))
+  })
+
+  test('completes built-in tags and component tags on @ and @!', async ({ assert }) => {
+    const edited = '@eac\n@!ui.\n'
+    server.change(uri, edited)
+    const onAt = await server.completions(uri, positionOf(edited, '@eac', 4))
+    const onSelfClose = await server.completions(uri, positionOf(edited, '@!ui.', 5))
+    server.change(uri, src)
+    assert.includeMembers(onAt, ['each', 'if', 'ui.button'])
+    assert.includeMembers(onSelfClose, ['component', 'ui.button'])
+    assert.notInclude(onSelfClose, 'if')
+    assert.notInclude(onSelfClose, 'each')
+  })
+
+  test('completes view paths inside @include and @component', async ({ assert }) => {
+    const edited = "@include('')\n@!component('')\n"
+    server.change(uri, edited)
+    const inInclude = await server.completions(uri, positionOf(edited, "@include('", 10))
+    const inComponent = await server.completions(uri, positionOf(edited, "@!component('", 13))
+    server.change(uri, src)
+    assert.includeMembers(inInclude, ['counter', 'components/ui/button'])
+    assert.include(inComponent, 'components/ui/button')
   })
 })
 
@@ -188,6 +221,14 @@ test.group('language server: HTML-like component elements', (group) => {
   test('go-to on the element opens the component template', async ({ assert }) => {
     const found = await server.definitions(uri, positionOf(src, '<x-ui.button', 5))
     assert.isTrue(found.some((d) => targetOf(d).endsWith('components/ui/button.edge')))
+  })
+
+  test('completes HTML-like component element names', async ({ assert }) => {
+    const edited = `${src}\n<x-ui.\n`
+    server.change(uri, edited)
+    const labels = await server.completions(uri, positionOf(edited, '<x-ui.\n', 6))
+    server.change(uri, src)
+    assert.include(labels, 'x-ui.button')
   })
 })
 
