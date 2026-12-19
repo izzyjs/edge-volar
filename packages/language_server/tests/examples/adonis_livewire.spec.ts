@@ -111,4 +111,37 @@ test.group('example: AdonisJS + Livewire + edge-tags + Izzy UI', (group) => {
     const tones = await server.completions(uri, positionOf(counterSrc, "tone: 'brand'", 7))
     assert.includeMembers(tones, ['brand', 'neutral', 'danger', 'success', 'warning', 'info'])
   })
+
+  test('render() data reaches the template state, typed', async ({ assert }) => {
+    const edited = counterSrc.replace('Total: {{ total }}', 'Total: {{ totl }}')
+    const found = await messages(counter, edited)
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'totl')) && /total/.test(d.message)))
+
+    const uri = server.open(counter, counterSrc)
+    const hover = await server.hover(uri, positionOf(counterSrc, '{{ total', 4))
+    assert.match(JSON.stringify(hover), /number/)
+  })
+
+  test('Izzy declares svg() and types the forwarded and folder components', async ({ assert }) => {
+    const additions = [
+      "{{ svg('lucide:plus') }}",
+      "@svg('lucide:minus')",
+      '{{ svg(1) }}',
+      "@!ui.dialog.trigger({ appearance: 'outlin' })",
+      "@!ui.inputGroup({ lable: 'Search' })",
+    ].join('\n  ')
+
+    const edited = counterSrc.replace('<ul>', `${additions}\n  <ul>`)
+    const found = await messages(counter, edited)
+    const on = (needle: string) => found.filter((d) => d.at === at(positionOf(edited, needle)))
+
+    // svg() is a global with a signature: a name passes, a number does not
+    assert.lengthOf(on("svg('lucide:plus')"), 0)
+    assert.lengthOf(on("'lucide:minus'"), 0)
+    assert.lengthOf(on('1) }}'), 1)
+    // dialog.trigger takes the button's props; input-group is typed (its docs heading reads `input-group props`)
+    assert.isTrue(found.some((d) => /outlin/.test(d.message)))
+    assert.isTrue(found.some((d) => /lable/.test(d.message)))
+    assert.lengthOf(found, 3, found.map((d) => d.message).join(' | '))
+  })
 })

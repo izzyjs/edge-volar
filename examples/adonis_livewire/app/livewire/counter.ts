@@ -19,6 +19,6 @@ export default class Counter extends Component {
   }
 
   async render() {
-    return this.view.render('livewire/counter', {})
+    return this.view.render('livewire/counter', { total: this.count * this.step })
   }
 }
