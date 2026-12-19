@@ -137,8 +137,11 @@ test.group('configure', () => {
       }),
     } as never)
 
-    assert.deepEqual(installed, [{ name: 'edge-volar-adonis', isDevDependency: true }])
+    assert.deepEqual(installed, [{ name: 'edge-volar-adonis@^0.1.0', isDevDependency: true }])
     assert.deepEqual(hooks, [['init', 'edge-volar-adonis/index_views']])
+    // moved before the install, version kept: yarn 1 does not move it on `add -D`, npm would take the latest
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+    assert.deepEqual(pkg, { dependencies: {}, devDependencies: { 'edge-volar-adonis': '^0.1.0' } })
   })
 
   test('does not reinstall when edge-volar-adonis is already in devDependencies', async ({ assert }) => {
