@@ -14,10 +14,24 @@ export async function configure(command: Configure) {
   const pkgPath = path.join(appRoot, 'package.json')
 
   if (fs.existsSync(pkgPath)) {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { dependencies?: Record<string, string> }
+    const source = fs.readFileSync(pkgPath, 'utf8')
 
-    if (pkg.dependencies?.['edge-volar-adonis']) {
-      await codemods.installPackages([{ name: 'edge-volar-adonis', isDevDependency: true }])
+    const pkg = JSON.parse(source) as {
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+
+    const spec = pkg.dependencies?.['edge-volar-adonis']
+
+    if (spec && pkg.dependencies) {
+      // Move it in package.json first, keeping the version (or file:/link) the user chose: `add -D` alone does not
+      // move a dependency with yarn 1, and npm replaces the range with the latest version. With the entry already
+      // in devDependencies, `add -D name@spec` only brings the lockfile in line, with every package manager.
+      delete pkg.dependencies['edge-volar-adonis']
+      pkg.devDependencies = { ...pkg.devDependencies, 'edge-volar-adonis': spec }
+      const indent = /^[ \t]+/m.exec(source)?.[0] ?? '  '
+      fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, indent)}\n`)
+      await codemods.installPackages([{ name: `edge-volar-adonis@${spec}`, isDevDependency: true }])
     }
   }
 
