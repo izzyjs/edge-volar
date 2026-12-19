@@ -34,6 +34,13 @@ test.group('elements: transform', () => {
     )
   })
 
+  test('a folder component resolves without /index, as for component tags', ({ assert }) => {
+    assert.equal(
+      transformed('<x-ui.menu />\n', ['components/ui/menu/index']),
+      "@!component('components/ui/menu', {})\n",
+    )
+  })
+
   test('leaves unclosed elements and plain HTML alone', ({ assert }) => {
     const source = '<x-card>\n<div class="x">no closing tag</div>\n'
     assert.isUndefined(transformElements(source, [edgeTags], new Set()))
