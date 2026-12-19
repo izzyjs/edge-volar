@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { FileChangeType } from '@volar/language-server'
 import { createConnection, createServer, createTypeScriptProject } from '@volar/language-server/node.js'
 import {
   OUT_DIR,
@@ -22,6 +23,7 @@ import { create as createTsServices } from 'volar-service-typescript'
 import { URI } from 'vscode-uri'
 import { edgeCompletionPlugin } from './completion.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
+import type { DidChangeWatchedFilesParams, Language } from '@volar/language-server'
 import type { CompletionItem } from '@volar/language-server'
 
 /** One per project (a folder with tsconfig.json): its plug-ins, template folders and component tags. */
@@ -76,12 +78,17 @@ function isTemplateScope(item: CompletionItem) {
   return !data?.original?.data?.originalItem?.source && !item.label.startsWith('__')
 }
 
+const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'])
+
 export function startServer() {
   const connection = createConnection()
   const server = createServer(connection)
   const log = (message: string) => connection.console.log(message)
   const projects = new Map<string, Project>()
   let workspaceRoot = process.cwd()
+  let trusted = true
+  /** one Volar language per TypeScript project, to recompile open templates when the plug-ins change */
+  const languages = new Set<Language<URI>>()
 
   /** the deepest known project folder that contains the file (monorepos, nested apps) */
   const projectFor = (fileName: string) => {
@@ -169,6 +176,41 @@ export function startServer() {
       return result
     })
 
+  // views writes generated files into the project, so like the plug-ins it waits for a trusted workspace
+  const projectPlugins = async (root: string) => {
+    const plugins = [configPlugin(root), ...(await loadPlugins(root, { trusted, log }))].filter(
+      (p): p is LoadedPlugin => !!p,
+    )
+
+    if (trusted) {
+      plugins.push(viewsPlugin(root, plugins))
+    }
+
+    return plugins
+  }
+
+  // The generated .d.ts live in node_modules, whose changes editors do not report. After writing them the server
+  // reports them itself, through the handlers Volar registered for the editor's notifications, so the TypeScript
+  // project reads them again.
+  const watchedFileHandlers: ((params: DidChangeWatchedFilesParams) => void)[] = []
+  const onDidChangeWatchedFiles = connection.onDidChangeWatchedFiles.bind(connection)
+  connection.onDidChangeWatchedFiles = (handler) => {
+    watchedFileHandlers.push(handler)
+
+    return onDidChangeWatchedFiles(handler)
+  }
+
+  const reportWritten = (files: string[]) => {
+    const changes = files.map((file) => ({
+      uri: URI.file(file).toString(),
+      type: FileChangeType.Created as FileChangeType,
+    }))
+
+    for (const handler of watchedFileHandlers) {
+      handler({ changes })
+    }
+  }
+
   connection.listen()
 
   connection.onInitialize(async (params) => {
@@ -178,7 +220,7 @@ export function startServer() {
       workspaceRoot = URI.parse(folder).fsPath
     }
 
-    const trusted = (params.initializationOptions as { trusted?: boolean } | undefined)?.trusted !== false
+    trusted = (params.initializationOptions as { trusted?: boolean } | undefined)?.trusted !== false
     const ts = tsFor(workspaceRoot)
     log(`[edge-lsp] TypeScript ${ts.version}`)
     const roots = findProjectRoots(workspaceRoot)
@@ -188,14 +230,7 @@ export function startServer() {
     }
 
     for (const root of roots) {
-      // views writes generated files into the project, so like the plug-ins it waits for a trusted workspace
-      const plugins = [configPlugin(root), ...(await loadPlugins(root, { trusted, log }))].filter(
-        (p): p is LoadedPlugin => !!p,
-      )
-
-      if (trusted) {
-        plugins.push(viewsPlugin(root, plugins))
-      }
+      const plugins = await projectPlugins(root)
 
       projects.set(root, {
         root,
@@ -238,7 +273,13 @@ export function startServer() {
           }
         }
 
-        return { languagePlugins: [edgeLanguagePlugin(getCtx)] }
+        return {
+          languagePlugins: [edgeLanguagePlugin(getCtx)],
+          setup: ({ language }) => {
+            // the server's projects are keyed by URI (createTypeScriptProject), whatever the context type says
+            languages.add(language as Language<URI>)
+          },
+        }
       }),
       [
         ...createTsServices(ts),
@@ -264,36 +305,101 @@ export function startServer() {
     server.initialized()
     // Volar caches every file it reads; without these watchers an edited (and saved) component class keeps its old
     // text in the server, so types and go-to positions in the templates go stale
-    server.fileWatcher.watchFiles(['**/*.{ts,tsx,mts,cts,js,mjs,cjs,json,edge}'])
-    // a saved .edge may change its @ts Props, a saved .ts or watched file what a plug-in emits: sync that project again
-    const pending = new Map<string, NodeJS.Timeout>()
+    server.fileWatcher.watchFiles(['**/*.{ts,tsx,mts,cts,js,mjs,cjs,json,edge}', '**/{pnpm-lock.yaml,yarn.lock}'])
+    // a saved .edge may change its @ts Props, a saved .ts or watched file what a plug-in emits: sync that project
+    // again; a changed package.json or lockfile may add, remove or update a plug-in: load the plug-ins again
+    const pending = new Map<string, { timer: NodeJS.Timeout; reload: boolean }>()
+
+    const schedule = (p: Project, reload: boolean) => {
+      const current = pending.get(p.root)
+
+      if (current && (current.reload || !reload)) {
+        return
+      }
+
+      if (current) {
+        clearTimeout(current.timer)
+      }
+
+      const timer = setTimeout(() => {
+        pending.delete(p.root)
+
+        if (reload) {
+          void reloadProject(p)
+        } else {
+          reportWritten(sync(p.root, p.plugins))
+        }
+      }, 400)
+
+      pending.set(p.root, { timer, reload })
+    }
+
     server.fileWatcher.onDidChangeWatchedFiles(({ changes }) => {
       for (const change of changes) {
         const file = URI.parse(change.uri).fsPath
 
+        // a lockfile may sit above the projects (monorepo root): every project under it
+        if (LOCKFILES.has(path.basename(file))) {
+          const dir = path.dirname(file) + path.sep
+
+          for (const p of projects.values()) {
+            if ((p.root + path.sep).startsWith(dir)) {
+              schedule(p, true)
+            }
+          }
+
+          continue
+        }
+
         const p = projectFor(file)
 
-        if (!p || pending.has(p.root)) {
+        if (!p) {
+          continue
+        }
+
+        const rel = path.relative(p.root, file).split(path.sep).join('/')
+
+        if (rel === 'package.json' || /^edge-lsp\/[^/]+\/package\.json$/.test(rel)) {
+          schedule(p, true)
           continue
         }
 
         // a project source, or a file a plug-in asked to watch (Livewire's components.json...)
-        const rel = path.relative(p.root, file).split(path.sep).join('/')
         const isSource = /\.(ts|mts|cts|edge)$/.test(file) && !/[\\/](node_modules|\.adonisjs)[\\/]/.test(file)
 
-        if (!isSource && !p.plugins.some((plugin) => plugin.watch?.includes(rel))) {
-          continue
+        if (isSource || p.plugins.some((plugin) => plugin.watch?.includes(rel))) {
+          schedule(p, false)
         }
-
-        const timer = setTimeout(() => {
-          pending.delete(p.root)
-          sync(p.root, p.plugins)
-        }, 400)
-
-        pending.set(p.root, timer)
       }
     })
   })
+
+  /** A template's context comes from the plug-ins: compile the open ones again after they change. */
+  const recompileOpen = (p: Project) => {
+    for (const document of server.documents.all()) {
+      const uri = URI.parse(document.uri)
+
+      if (!uri.fsPath.endsWith('.edge') || !(uri.fsPath + path.sep).startsWith(p.root + path.sep)) {
+        continue
+      }
+
+      for (const language of languages) {
+        language.scripts.set(uri, ownTs.ScriptSnapshot.fromString(document.getText()), 'edge')
+      }
+    }
+  }
+
+  /** A dependency was added, removed or updated: find the project's plug-ins again. */
+  const reloadProject = async (p: Project) => {
+    p.plugins = await projectPlugins(p.root)
+    p.views = viewsDirs(p.root, p.plugins)
+    p.tagCache.at = 0
+    const written = trusted ? sync(p.root, p.plugins) : []
+    const names = p.plugins.map((plugin) => plugin.name).join(', ') || 'no plug-ins'
+    log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
+    reportWritten(written)
+    recompileOpen(p)
+  }
 
   connection.onShutdown(server.shutdown)
 }

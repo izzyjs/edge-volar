@@ -183,6 +183,54 @@ test.group('language server: HTML-like component elements', (group) => {
   })
 })
 
+test.group('language server: plug-ins installed while it runs', () => {
+  test('a plug-in added to the project types the open template without a restart', async ({ assert }) => {
+    const root = copyFixture()
+    // the project starts without its plug-in, as before `npm install some-library`
+    const parked = path.join(os.tmpdir(), `edge-volar-parked-${Date.now()}`)
+    fs.renameSync(path.join(root, 'edge-lsp'), parked)
+    const server = await startServer(root)
+    const file = path.join(root, 'resources/views/counter.edge')
+    const src = fs.readFileSync(file, 'utf8')
+    const contt = at(positionOf(src, 'contt'))
+
+    const errorsAt = async () => {
+      const found = await server.diagnostics(uri)
+
+      return found.map((d) => at(d.range.start))
+    }
+
+    const uri = server.open(file)
+
+    try {
+      const before = await errorsAt()
+      assert.notInclude(before, contt)
+
+      fs.renameSync(parked, path.join(root, 'edge-lsp'))
+      const manifest = path.join(root, 'package.json')
+      fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8'))
+      await server.saved([manifest])
+
+      let found: string[] = []
+
+      for (let i = 0; i < 30 && !found.includes(contt); i++) {
+        await new Promise((r) => setTimeout(r, 200))
+        found = await errorsAt()
+      }
+
+      // the plug-in's state type (strict) now reaches the template that was already open
+      assert.include(found, contt)
+      assert.isTrue(server.logs.some((l) => l.includes('plug-ins reloaded (fixture, views)')))
+      const hover = await server.hover(uri, positionOf(src, '{{ count', 5))
+      assert.match(JSON.stringify(hover), /number/)
+    } finally {
+      await server.stop()
+      fs.rmSync(root, { recursive: true, force: true })
+      fs.rmSync(parked, { recursive: true, force: true })
+    }
+  })
+})
+
 test.group('language server (Restricted Mode)', () => {
   test('loads no plug-in, writes nothing and still answers', async ({ assert }) => {
     const root = copyFixture()

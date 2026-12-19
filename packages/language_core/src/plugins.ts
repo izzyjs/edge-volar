@@ -97,7 +97,11 @@ export async function loadPlugins(
 
   for (const { pkg, entry } of discoverPluginEntries(root)) {
     try {
-      const plugin = ((await import(pathToFileURL(entry).href)) as { default?: EdgePlugin }).default
+      // the real path (pnpm puts each version in its own folder) and the file's mtime: a plug-in updated while the
+      // server runs is imported again rather than served from Node's module cache
+      const real = fs.realpathSync(entry)
+      const url = `${pathToFileURL(real).href}?v=${fs.statSync(real).mtimeMs}`
+      const plugin = ((await import(url)) as { default?: EdgePlugin }).default
 
       if (!plugin || !SUPPORTED_APIS.includes(plugin.api)) {
         log(`[edge-lsp] ${pkg}: api ${plugin?.api} is not supported (expected ${SUPPORTED_APIS.join(' or ')})`)
