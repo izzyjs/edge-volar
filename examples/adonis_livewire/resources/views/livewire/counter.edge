@@ -1,5 +1,6 @@
 <div class="space-y-4 p-6">
   <h2 class="text-xl font-semibold">Contador: {{ count }}</h2>
+  <p class="text-sm">Total: {{ total }}</p>
 
   @ui.button({ tone: 'brand', size: 'md', 'wire:click': 'increment' })
     Somar {{ step }}
