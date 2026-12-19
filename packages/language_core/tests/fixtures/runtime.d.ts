@@ -20,4 +20,3 @@ declare function __component<K extends string>(
   name: K,
   props?: K extends keyof EdgeComponents ? EdgeComponents[K] : Record<string, any>,
 ): void
-type __PropsNotState<P, S> = [keyof P & keyof S] extends [never] ? true : `already component state, remove from Props: ${keyof P & keyof S & string}`
