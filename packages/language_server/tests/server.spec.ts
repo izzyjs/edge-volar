@@ -84,6 +84,14 @@ test.group('language server (trusted workspace)', (group) => {
     assert.include(fs.readFileSync(typings, 'utf8'), '// manifest 2')
   })
 
+  test('go-to on a copied type follows its // @source comment to the code it came from', async ({ assert }) => {
+    const found = await server.definitions(uri, positionOf(src, '{{ total', 4))
+    const d = found.find((x) => targetOf(x).endsWith('app/counter.ts'))
+    assert.exists(d, JSON.stringify(found))
+    assert.equal((d?.targetSelectionRange ?? d?.range)?.start.line, 1)
+    assert.isFalse(found.some((x) => targetOf(x).endsWith('.d.ts')))
+  })
+
   test('go-to follows a state class edited on disk', async ({ assert }) => {
     assert.isTrue(server.watchers.some((w) => /\bts\b/.test(String(w.globPattern))))
 

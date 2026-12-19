@@ -23,7 +23,7 @@ import { create as createTsServices } from 'volar-service-typescript'
 import { URI } from 'vscode-uri'
 import { edgeCompletionPlugin } from './completion.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
-import type { DidChangeWatchedFilesParams, Language } from '@volar/language-server'
+import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
 import type { CompletionItem } from '@volar/language-server'
 
 /** One per project (a folder with tsconfig.json): its plug-ins, template folders and component tags. */
@@ -79,6 +79,47 @@ function isTemplateScope(item: CompletionItem) {
 }
 
 const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'])
+
+/** A position written as `file:line:col` (1-based), relative to the file that holds the comment. */
+const SOURCE_COMMENT = /^\s*\/\/\s*@source\s+(.+):(\d+):(\d+)\s*$/
+
+/**
+ * Typings a plug-in emits copy types from the user's code (Livewire's render() data). A `// @source file:line:col`
+ * line right above a declaration says where it was written: go-to lands there instead of on the copy.
+ */
+function followSource<
+  T extends { uri?: string; range?: Range; targetUri?: string; targetRange?: Range; targetSelectionRange?: Range },
+>(location: T): T {
+  const uri = location.targetUri ?? location.uri
+  const range = location.targetSelectionRange ?? location.range
+
+  if (!uri?.endsWith('.d.ts') || !range || range.start.line === 0) {
+    return location
+  }
+
+  const file = URI.parse(uri).fsPath
+  let lines: string[]
+
+  try {
+    lines = fs.readFileSync(file, 'utf8').split('\n')
+  } catch {
+    return location
+  }
+
+  const comment = SOURCE_COMMENT.exec(lines[range.start.line - 1] ?? '')
+
+  if (!comment) {
+    return location
+  }
+
+  const target = URI.file(path.resolve(path.dirname(file), comment[1])).toString()
+  const at = { line: Number(comment[2]) - 1, character: Number(comment[3]) - 1 }
+  const point = { start: at, end: at }
+
+  return 'targetUri' in location
+    ? { ...location, targetUri: target, targetRange: point, targetSelectionRange: point }
+    : { ...location, uri: target, range: point }
+}
 
 export function startServer() {
   const connection = createConnection()
@@ -150,7 +191,7 @@ export function startServer() {
         'targetUri' in d ? !covers(d.targetUri, d.targetSelectionRange) : !covers(d.uri, d.range),
       )
 
-      return (kept.length ? kept : result) as typeof result
+      return (kept.length ? kept : result).map(followSource) as typeof result
     })
 
   // A template cannot import anything: TypeScript's auto-import suggestions (`count` from node:console, ...) would
