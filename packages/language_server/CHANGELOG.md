@@ -1,5 +1,14 @@
 # edge-volar-lsp
 
+## 0.1.4
+
+### Patch Changes
+
+- [#9](https://github.com/izzyjs/edge-volar/pull/9) [`13d5865`](https://github.com/izzyjs/edge-volar/commit/13d586556196110fd0762f379f7f6a59ec9c5ef7) Thanks [@lncitador](https://github.com/lncitador)! - When a file a plug-in watches changes (Livewire's `.adonisjs/livewire/components.json`), the language server compiles the open templates again, so a template whose state type the new manifest defines is typed without reopening it or restarting the server.
+
+- Updated dependencies [[`13d5865`](https://github.com/izzyjs/edge-volar/commit/13d586556196110fd0762f379f7f6a59ec9c5ef7)]:
+  - edge-volar@0.1.4
+
 ## 0.1.3
 
 ### Patch Changes
