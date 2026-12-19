@@ -1,0 +1,72 @@
+{
+  "Edge if": {
+    "prefix": ["if"],
+    "description": "Edge @if block",
+    "body": ["@if($1)", "\t$0", "@end"]
+  },
+  "Edge if-else": {
+    "prefix": ["if-else"],
+    "description": "Edge @if / @else block",
+    "body": ["@if($1)", "\t$2", "@else", "\t$0", "@end"]
+  },
+  "Edge unless": {
+    "prefix": ["unless"],
+    "description": "Edge @unless block",
+    "body": ["@unless($1)", "\t$0", "@end"]
+  },
+  "Edge each": {
+    "prefix": ["each"],
+    "description": "Edge @each loop",
+    "body": ["@each(${1:item} in ${2:collection})", "\t$0", "@end"]
+  },
+  "Edge each with index": {
+    "prefix": ["each-index"],
+    "description": "Edge @each loop with index",
+    "body": ["@each((${1:item}, ${2:index}) in ${3:collection})", "\t$0", "@end"]
+  },
+  "Edge component": {
+    "prefix": ["component"],
+    "description": "Edge block @component tag",
+    "body": ["@component('${1:components/}'${2:, { $3 \\}})", "\t$0", "@end"]
+  },
+  "Edge inline component": {
+    "prefix": ["component-inline"],
+    "description": "Edge self-closing @!component tag",
+    "body": ["@!component('${1:components/}'${2:, { $3 \\}})"]
+  },
+  "Edge slot": {
+    "prefix": ["slot"],
+    "description": "Edge @slot block",
+    "body": ["@slot('${1:name}')", "\t$0", "@end"]
+  },
+  "Edge include": {
+    "prefix": ["include"],
+    "description": "Include an Edge partial",
+    "body": ["@include('${1:partials/}')"]
+  },
+  "Edge includeIf": {
+    "prefix": ["include-if"],
+    "description": "Conditionally include an Edge partial",
+    "body": ["@includeIf(${1:condition}, '${2:partials/}')"]
+  },
+  "Edge pushTo": {
+    "prefix": ["pushTo"],
+    "description": "Push content to an Edge stack",
+    "body": ["@pushTo('${1:stack}')", "\t$0", "@end"]
+  },
+  "Edge pushOnceTo": {
+    "prefix": ["pushOnceTo"],
+    "description": "Push content once to an Edge stack",
+    "body": ["@pushOnceTo('${1:stack}')", "\t$0", "@end"]
+  },
+  "Edge @ts Props": {
+    "prefix": ["ts", "props"],
+    "description": "Declare typed Props for this Edge template",
+    "body": ["{{-- @ts", "  export interface Props {", "    $0", "  }", "--}}"]
+  },
+  "Edge comment": {
+    "prefix": ["comment"],
+    "description": "Edge template comment",
+    "body": ["{{-- $0 --}}"]
+  }
+}

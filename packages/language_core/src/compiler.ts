@@ -3,7 +3,7 @@ import { Tokenizer } from 'edge-lexer'
 // the surrounding glue is generated and unmapped.
 import ts from 'typescript'
 import { shadowMap, transformElements } from './elements.ts'
-import type { CompileContext, TagDefinitions } from './types.ts'
+import type { CompileContext, EdgeDiagnostic, TagDefinitions } from './types.ts'
 import type { CodeInformation, CodeMapping } from '@volar/language-core'
 import type { LexerLoc, TagToken, Token } from 'edge-lexer/types'
 
@@ -87,13 +87,27 @@ interface Insert {
   len: number
 }
 
+interface LexerError {
+  code: string
+  message: string
+  /** Offset in the source passed to tokenize (before shadow insertions). */
+  offset: number
+  /** Tag name for E_UNCLOSED_TAG. */
+  tag?: string
+}
+
+/** Core block tags that cannot be self-closed with `@!`. */
+const CONTROL_BLOCK_TAGS = new Set(['if', 'unless', 'each', 'slot', 'pushTo', 'pushOnceTo'])
+
 /**
  * Tokenize with recovery. edge-lexer throws on incomplete constructs, so we repair a shadow copy of the source by
  * inserting closing tokens, and keep a table of insertions to translate shadow offsets back to real offsets.
+ * Every error caught along the way is preserved so the server can report it as a diagnostic.
  */
 export function tokenize(source: string, tags: TagDefinitions) {
   let shadow = source
   const inserts: Insert[] = []
+  const errors: LexerError[] = []
   let attempts = 0
 
   while (true) {
@@ -105,13 +119,25 @@ export function tokenize(source: string, tags: TagDefinitions) {
 
       tokenizer.parse()
 
-      return { tokens: tokenizer.tokens, shadow, toSource: makeToSource(inserts), repaired: attempts }
+      return { tokens: tokenizer.tokens, shadow, toSource: makeToSource(inserts), repaired: attempts, errors }
     } catch (error) {
-      if (++attempts > 8) {
-        throw error
-      }
+      const {
+        code = 'E_SYNTAX',
+        message = '',
+        line = 0,
+        col = 0,
+      } = error as { code?: string; message?: string; line?: number; col?: number }
 
-      const { message = '', line = 0 } = error as { message?: string; line?: number }
+      const starts = lineStarts(shadow)
+      const shadowOffset = Math.min(Math.max((starts[line - 1] ?? 0) + col, 0), shadow.length)
+      const offset = Math.min(Math.max(makeToSource(inserts)(shadowOffset), 0), source.length)
+      const tag = /^Unclosed tag (.+)$/.exec(message)?.[1]
+
+      errors.push({ code, message, offset, ...(tag && { tag }) })
+
+      if (++attempts > 8) {
+        return { tokens: [] as Token[], shadow, toSource: makeToSource(inserts), repaired: attempts, errors }
+      }
 
       if (/Missing token "\)"/.test(message)) {
         shadow = insertAtLineEnd(shadow, inserts, line, ')')
@@ -122,7 +148,7 @@ export function tokenize(source: string, tags: TagDefinitions) {
         inserts.push({ at: shadow.length, len: 5 })
         shadow += '\n@end'
       } else {
-        throw error
+        return { tokens: [] as Token[], shadow, toSource: makeToSource(inserts), repaired: attempts, errors }
       }
     }
   }
@@ -246,6 +272,8 @@ export interface CompileResult {
   tokens: Token[]
   /** How many closing tokens the recovery inserted. */
   repaired: number
+  /** Syntax errors edge-lexer found, mapped back to offsets in the original template. */
+  diagnostics: EdgeDiagnostic[]
   /** The template with every Edge construct blanked out, offsets unchanged. */
   html: string
 }
@@ -259,7 +287,7 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
 
   // HTML-like component elements (edge-tags...) become Edge tags first, keeping track of where each piece came from
   const elements = shadowMap(source, transformElements(source, ctx.elements ?? [], ctx.viewNames ?? new Set()))
-  const { tokens, shadow, toSource: toTransformed, repaired } = tokenize(elements.text, tags)
+  const { tokens, shadow, toSource: toTransformed, repaired, errors } = tokenize(elements.text, tags)
   const starts = lineStarts(shadow)
   const off = (p: Position) => elements.point(toTransformed(starts[p.line - 1] + p.col))
 
@@ -541,7 +569,49 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     return at >= 0 && elements.point(toTransformed(at)) !== undefined
   }
 
-  return { text, mappings, tokens, repaired, html: blankHtml(source, tokens, off, inTemplate) }
+  const diagnostics: EdgeDiagnostic[] = []
+  const seen = new Set<string>()
+
+  for (const err of errors) {
+    let start: number
+    let end: number
+    let message = err.message
+
+    if (err.tag) {
+      const atTransformed = elements.text.lastIndexOf('@', err.offset)
+      const srcAt = atTransformed >= 0 ? elements.point(atTransformed) : undefined
+
+      if (srcAt !== undefined) {
+        start = srcAt
+        end = Math.min(source.length, srcAt + 1 + err.tag.length)
+      } else {
+        const mapped = elements.point(err.offset) ?? Math.min(err.offset, source.length)
+        start = Math.min(mapped, source.length)
+        end = Math.min(source.length, start + 1)
+      }
+
+      message = CONTROL_BLOCK_TAGS.has(err.tag)
+        ? `Unclosed tag "@${err.tag}": missing @end`
+        : `Unclosed tag "@${err.tag}": add @end or use @!${err.tag}`
+    } else {
+      const mapped = elements.point(err.offset) ?? Math.min(err.offset, source.length)
+      start = Math.min(Math.max(mapped, 0), source.length)
+      end = Math.min(source.length, start + 1)
+
+      if (start === end && start > 0) {
+        start -= 1
+      }
+    }
+
+    const key = `${err.code}:${start}`
+
+    if (!seen.has(key)) {
+      seen.add(key)
+      diagnostics.push({ code: err.code, message, start, end })
+    }
+  }
+
+  return { text, mappings, tokens, repaired, diagnostics, html: blankHtml(source, tokens, off, inTemplate) }
 }
 
 /**

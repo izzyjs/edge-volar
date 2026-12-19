@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import { LanguageClient, TransportKind, type ServerOptions } from 'vscode-languageclient/node.js'
+import { findProjectRoot, findTemplateLinks, viewRootsFor } from './ts_links.ts'
 
 let client: LanguageClient | undefined
 
@@ -34,6 +35,31 @@ async function stop() {
   await current?.stop()
 }
 
+function registerTsTemplateLinks(): vscode.Disposable {
+  const selector: vscode.DocumentSelector = [
+    { scheme: 'file', language: 'typescript' },
+    { scheme: 'file', language: 'javascript' },
+  ]
+
+  return vscode.languages.registerDocumentLinkProvider(selector, {
+    provideDocumentLinks(document) {
+      const root = findProjectRoot(document.uri.fsPath)
+
+      if (!root) {
+        return []
+      }
+
+      const viewRoots = viewRootsFor(root)
+
+      return findTemplateLinks(document.getText(), viewRoots).map((link) => {
+        const range = new vscode.Range(document.positionAt(link.start), document.positionAt(link.end))
+
+        return new vscode.DocumentLink(range, vscode.Uri.file(link.target))
+      })
+    },
+  })
+}
+
 export async function activate(context: vscode.ExtensionContext) {
   const restart = async () => {
     await stop()
@@ -48,6 +74,7 @@ export async function activate(context: vscode.ExtensionContext) {
         await restart()
       }
     }),
+    registerTsTemplateLinks(),
   )
   await start(context)
 }

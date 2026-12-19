@@ -1,6 +1,6 @@
 export { compile, tokenize, blankHtml, directivePattern, CORE_TAGS } from './src/compiler.ts'
 
-export { edgeLanguagePlugin } from './src/language_plugin.ts'
+export { edgeLanguagePlugin, type EdgeVirtualCode } from './src/language_plugin.ts'
 
 export { transformElements, shadowMap, viewPath, type ShadowPiece } from './src/elements.ts'
 

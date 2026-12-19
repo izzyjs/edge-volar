@@ -21,9 +21,32 @@ test.group('compile', () => {
     }
   })
 
-  test('recovers from an unclosed construct', ({ assert }) => {
-    const { repaired } = tokenize('<p>{{ items.\n</p>\n', CORE_TAGS)
+  test('recovers from an unclosed construct and records the diagnostic', ({ assert }) => {
+    const { repaired, errors } = tokenize('<p>{{ items.\n</p>\n', CORE_TAGS)
     assert.isAbove(repaired, 0)
+    assert.lengthOf(errors, 1)
+    assert.equal(errors[0].code, 'E_UNCLOSED_CURLY_BRACE')
+  })
+
+  test('reports unclosed block tags with exact range and self-close hint when applicable', ({ assert }) => {
+    const src = '<div>\n  @ui.button({ tone: "primary" })\n    Click\n</div>\n'
+    const gen = compile(src, { componentTags: { 'ui.button': 'components/ui/button' } })
+    assert.lengthOf(gen.diagnostics, 1)
+    assert.equal(gen.diagnostics[0].code, 'E_UNCLOSED_TAG')
+    assert.equal(src.slice(gen.diagnostics[0].start, gen.diagnostics[0].end), '@ui.button')
+    assert.include(gen.diagnostics[0].message, '@!ui.button')
+
+    const selfClosed = compile('<div>\n  @!ui.button({ tone: "primary" })\n</div>\n', {
+      componentTags: { 'ui.button': 'components/ui/button' },
+    })
+
+    assert.lengthOf(selfClosed.diagnostics, 0)
+
+    const control = compile('@if(ok)\n  <p>hi</p>\n')
+    assert.lengthOf(control.diagnostics, 1)
+    assert.equal(control.diagnostics[0].code, 'E_UNCLOSED_TAG')
+    assert.include(control.diagnostics[0].message, 'missing @end')
+    assert.notInclude(control.diagnostics[0].message, '@!if')
   })
 
   test('types the state from an @ts Props block', ({ assert }) => {

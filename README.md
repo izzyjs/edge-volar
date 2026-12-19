@@ -7,12 +7,13 @@
 ## Introduction
 
 A language server for [Edge](https://edgejs.dev) templates, built on [Volar](https://volarjs.dev). Every `.edge`
-file becomes TypeScript behind the scenes, so the editor type-checks what you write between `{{ }}` and in tag
-arguments: errors on the exact column, completion, hover and go-to-definition, plus HTML support around it.
+file becomes TypeScript and HTML behind the scenes, so the editor type-checks what you write between `{{ }}` and in
+tag arguments: diagnostics on the exact column, completions, hover, and go-to-definition, plus full HTML and Edge
+editing ergonomics around it.
 
-The core only knows Edge: the template syntax, edge.js globals, `@component` and props declared in the template
-itself. Frameworks and libraries teach it the rest through plug-ins found in the project's dependencies, and
-AdonisJS is one of them.
+The core only knows Edge: template syntax, `edge.js` globals, `@component`, and props declared in the template itself.
+Frameworks and libraries teach it the rest through plug-ins discovered in the project's dependencies, and AdonisJS is
+one of them.
 
 ```edge
 {{-- @ts
@@ -25,6 +26,14 @@ AdonisJS is one of them.
 <h2>{{ post.title }}</h2>
 {{ post.titel }}   {{-- Property 'titel' does not exist on type 'Post' --}}
 ```
+
+## Features
+
+- **TypeScript diagnostics & IntelliSense** inside `{{ }}`, tag arguments, component props, and plug-in directives (`wire:*`).
+- **Edge syntax diagnostics**: detects unclosed block tags (missing `@end` or `@!`), unclosed parentheses, and unclosed mustaches with recovery so completions keep working while you edit.
+- **Edge completions**: `@` and `@!` built-in tags, plug-in tags, component tags (`@ui.button`), view paths inside `@include` / `@component`, and HTML-like component elements (`<x-...>`).
+- **Navigation**: go-to-definition from component tags, `@include`, `<x-...>`, and template variables to their sources, plus clickable `view.render` / `edge.render` / `router.livewire` links in `.ts` and `.js` files (VS Code).
+- **VS Code editing support**: TextMate grammar with embedded TypeScript, HTML auto-closing and auto-renaming tags, code folding for Edge blocks, and structural `.edge` snippets.
 
 ## Install
 
@@ -52,7 +61,7 @@ AdonisJS is one of them.
 ## Plug-ins
 
 A dependency whose `package.json` has an `edgeLsp` field is a plug-in. It can declare globals, the type of a
-template's state, extra tags and template folders. See [docs/plugins.md](docs/plugins.md).
+template's state, extra tags, directives, HTML-like elements, and template folders. See [docs/plugins.md](docs/plugins.md).
 
 ## Development
 

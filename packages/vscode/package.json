@@ -6,7 +6,8 @@
   "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
   "categories": [
     "Linters",
-    "Programming Languages"
+    "Programming Languages",
+    "Snippets"
   ],
   "keywords": [
     "adonis",
@@ -47,6 +48,12 @@
     "vscode-textmate": "^9.4.1"
   },
   "contributes": {
+    "htmlLanguageParticipants": [
+      {
+        "languageId": "edge",
+        "autoInsert": true
+      }
+    ],
     "languages": [
       {
         "id": "edge",
@@ -71,6 +78,12 @@
           "text.html.basic": "html",
           "meta.embedded.expression.ts": "typescript"
         }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "edge",
+        "path": "./snippets/edge.json"
       }
     ],
     "configuration": {
@@ -102,6 +115,9 @@
   "activationEvents": [
     "onLanguage:edge",
     "workspaceContains:**/*.edge"
+  ],
+  "extensionDependencies": [
+    "vscode.html-language-features"
   ],
   "icon": "icon.png",
   "galleryBanner": {
