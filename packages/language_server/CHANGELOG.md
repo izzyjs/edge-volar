@@ -1,5 +1,14 @@
 # edge-volar-lsp
 
+## 0.1.5
+
+### Patch Changes
+
+- [#11](https://github.com/izzyjs/edge-volar/pull/11) [`ab6f8b8`](https://github.com/izzyjs/edge-volar/commit/ab6f8b83bcdaf1de8d5a6cbc54f0b073be67a821) Thanks [@lncitador](https://github.com/lncitador)! - Go-to-definition follows a `// @source <file>:<line>:<column>` comment that a plug-in writes right above a declaration it copied into its typings, so it lands on the code the type came from (Livewire's `render()` data) instead of on the generated `.d.ts`.
+
+- Updated dependencies [[`ab6f8b8`](https://github.com/izzyjs/edge-volar/commit/ab6f8b83bcdaf1de8d5a6cbc54f0b073be67a821)]:
+  - edge-volar@0.1.5
+
 ## 0.1.4
 
 ### Patch Changes
