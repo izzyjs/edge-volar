@@ -1,5 +1,11 @@
 # edge-volar
 
+## 0.2.1
+
+### Patch Changes
+
+- [#15](https://github.com/izzyjs/edge-volar/pull/15) [`e09cb80`](https://github.com/izzyjs/edge-volar/commit/e09cb801331c1600cbfd1c5474340d85fd9b7200) Thanks [@lncitador](https://github.com/lncitador)! - Template names are destructured from the state together, so a Props union narrows on its discriminant: with `{ failed: true; rows: null } | { failed: false; rows: Row[] }`, `rows` is `Row[]` under `@if(!failed)`.
+
 ## 0.2.0
 
 ### Minor Changes
