@@ -1,6 +1,6 @@
 {
   "name": "edge-volar",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Edge templates as TypeScript virtual code for Volar, and the plug-in API of the Edge language server",
   "keywords": [
     "edge",
