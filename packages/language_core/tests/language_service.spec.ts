@@ -40,6 +40,10 @@ const files = {
     '{{-- @ts\nexport interface Props { count: number; total: number }\n--}}\n{{ count }} {{ total }}\n',
     counter,
   ],
+  'c12.edge': [
+    '{{-- @ts\nexport type Props = { failed: true; rows: null } | { failed: false; rows: string[] }\n--}}\n@if(failed)\n  {{ count }}\n@else\n  {{ rows.length }}\n@end\n{{ rows.length }}\n',
+    counter,
+  ],
 } satisfies Record<string, [string, CompileContext]>
 
 type FileName = keyof typeof files
@@ -188,6 +192,12 @@ test.group('language service', (group) => {
     const [src] = files['c10.edge']
     const errors = await diagnostics('c10.edge')
     assert.deepEqual(errors, [lc(src, offsetOf(src, 'nope'))])
+  })
+
+  test('a Props union narrows on its discriminant', async ({ assert }) => {
+    const [src] = files['c12.edge']
+    const errors = await diagnostics('c12.edge')
+    assert.deepEqual(errors, [lc(src, offsetOf(src, 'rows.length', 2))])
   })
 
   test('Props may not repeat a name of the plug-in state: the error lands on Props', async ({ assert }) => {

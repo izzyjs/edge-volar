@@ -498,9 +498,16 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     push('const $props = __props(__state);\n')
   }
 
-  for (const [name, generatedOffset] of free) {
+  // one destructuring for every name: TypeScript narrows names destructured together, so a Props union like
+  // `{ failed: true; rows: null } | { failed: false; rows: Row[] }` narrows `rows` under `@if(!failed)`
+  if (free.size > 0) {
     push('const { ')
-    push(name, srcOfBodyOffset(generatedOffset), HOIST)
+
+    for (const [i, [name, generatedOffset]] of [...free].entries()) {
+      push(i ? ', ' : '')
+      push(name, srcOfBodyOffset(generatedOffset), HOIST)
+    }
+
     push(' } = ')
     push(strict ? '__state' : '__loose(__state)')
     push(';\n')
