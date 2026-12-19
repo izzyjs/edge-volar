@@ -1,5 +1,11 @@
 # edge-volar
 
+## 0.2.0
+
+### Minor Changes
+
+- [#13](https://github.com/izzyjs/edge-volar/pull/13) [`7c5d2e6`](https://github.com/izzyjs/edge-volar/commit/7c5d2e6bc07b5e65610fec20aa72f3986eaa5a90) Thanks [@lncitador](https://github.com/lncitador)! - A template typed by a plug-in (a Livewire component) can declare what `render()` passes with `{{-- @ts export interface Props {...} --}}`: it sees the plug-in state and its Props together. A Props key that repeats a state name is an error on `Props`, since that state is in the template already.
+
 ## 0.1.5
 
 ### Patch Changes
