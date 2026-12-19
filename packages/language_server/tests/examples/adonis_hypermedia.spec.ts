@@ -58,9 +58,16 @@ test.group('example: AdonisJS Hypermedia', (group) => {
     assert.includeMembers(labels, ['isAuthenticated', 'user', 'check'])
   })
 
-  test('a page and a component typed by their @ts Props', async ({ assert }) => {
-    const page = await messages(postsPage, postsSrc.replace('<h1>Posts</h1>', '<h1>{{ postss }}</h1>'))
+  test('a page typed by the locals its controller passes, a component by its @ts Props', async ({ assert }) => {
+    const page = await messages(postsPage, postsSrc.replace('<h1>Posts</h1>', '<h1>{{ postss }} {{ posts[0].titel }}</h1>'))
     assert.isTrue(page.some((m) => /postss/.test(m)))
+    assert.isTrue(page.some((m) => /titel/.test(m)))
+
+    // go-to on a page local opens its key in the controller
+    const uri = server.open(postsPage)
+    const [def] = await server.definitions(uri, positionOf(postsSrc, 'in posts', 4))
+    assert.match(def?.uri ?? def?.targetUri ?? '', /app\/controllers\/posts_controller\.ts$/)
+    assert.equal((def?.range ?? def?.targetSelectionRange)?.start.line, 15)
 
     const component = await messages(
       card,

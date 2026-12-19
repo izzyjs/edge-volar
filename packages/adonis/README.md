@@ -31,7 +31,32 @@ moves it to `devDependencies`), which:
    preview of a change proposed to edge.js; the hook re-applies it after every install. Files are replaced, not
    edited in place, so pnpm's shared store is left alone.
 
-## Declare a template's props
+## Pages: typed by their controller
+
+A page declares nothing. Its state is the locals its controllers pass:
+
+```ts
+// app/controllers/posts_controller.ts
+return view.render('pages/posts/index', { posts, user: auth.user })
+```
+
+```edge
+{{-- resources/views/pages/posts/index.edge --}}
+@each(post in posts)
+  {{ post.title }}
+@end
+```
+
+- `posts` has the type the controller passes, an unknown name is an error, and Ctrl/Cmd+click opens the key in the
+  controller.
+- A page rendered from several places (two controllers, or an `if` with two `view.render`) gets each call as its own
+  case: a key only some calls pass is `undefined` in the others, and literal values (`screen: 'ok'`) narrow under
+  `@if`.
+- Only calls with a fixed view name are read. A Livewire component's view (`this.view.render`) is typed by
+  `adonisjs-livewire`.
+- A page with its own `@ts` Props keeps them instead (see below).
+
+## Components: declare their props
 
 ```edge
 {{-- @ts

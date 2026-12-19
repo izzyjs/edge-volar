@@ -6,6 +6,7 @@ import { test } from '@japa/runner'
 import { configure, patchEdgeTypes } from '../index.ts'
 import plugin from '../src/edge_lsp.ts'
 import { indexViews } from '../src/index_views.ts'
+import { pageScanner, pageStateTypes } from '../src/page_state.ts'
 import type { IndexGeneratorSourceConfig } from '@adonisjs/assembler/types'
 
 const RENDER = 'render(templatePath: string, state?: Record<string, any>): Promise<string>;'
@@ -163,5 +164,61 @@ test.group('configure', () => {
     } as never)
 
     assert.equal(installCalls, 0)
+  })
+})
+
+test.group('page state from controllers', () => {
+  test('each render call is a case: literals kept, a local type written out, Livewire views left alone', ({
+    assert,
+  }) => {
+    // inside the repository, so the app resolves the repository's typescript
+    const root = fs.mkdtempSync(path.join(path.dirname(new URL(import.meta.url).pathname), '.app-'))
+
+    try {
+      const write = (rel: string, content: string) => {
+        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true })
+        fs.writeFileSync(path.join(root, rel), content)
+      }
+
+      write('package.json', JSON.stringify({ type: 'module' }))
+      write(
+        'tsconfig.json',
+        JSON.stringify({ compilerOptions: { strict: true, module: 'NodeNext' }, include: ['app'] }),
+      )
+      write(
+        'app/controllers/report_controller.ts',
+        [
+          'interface Row { id: number }',
+          'declare const view: { render(name: string, locals?: object): Promise<string> }',
+          'export default class ReportController {',
+          '  show(found: boolean) {',
+          "    if (!found) return view.render('pages/report', { screen: 'missing' })",
+          '    const rows: Row[] = [{ id: 1 }]',
+          "    return view.render('pages/report', { screen: 'ok', rows })",
+          '  }',
+          '}',
+          'export class Counter {',
+          '  declare view: { render(name: string, locals?: object): Promise<string> }',
+          "  render() { return this.view.render('livewire/counter', { count: 1 }) }",
+          '}',
+          '',
+        ].join('\n'),
+      )
+
+      const outDir = path.join(root, 'node_modules/.edge-lsp')
+      const pages = pageScanner(root, outDir)?.scan() ?? new Map()
+      assert.deepEqual([...pages.keys()], ['pages/report'])
+
+      const typings = pageStateTypes(pages, outDir)
+      assert.include(typings, '"rows"?: undefined')
+      assert.include(typings, '"screen": "missing"')
+      assert.include(
+        typings,
+        '// @source ../../app/controllers/report_controller.ts:7:56\n      "rows": { "id": number }[]',
+      )
+      assert.include(typings, '"screen": "ok"')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 })
