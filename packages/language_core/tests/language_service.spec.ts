@@ -185,5 +185,4 @@ test.group('language service', (group) => {
     const errors = await diagnostics('c12.edge')
     assert.deepEqual(errors, [lc(src, offsetOf(src, 'rows.length', 2))])
   })
-
 })

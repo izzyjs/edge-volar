@@ -59,7 +59,11 @@ test.group('example: AdonisJS Hypermedia', (group) => {
   })
 
   test('a page typed by the locals its controller passes, a component by its @ts Props', async ({ assert }) => {
-    const page = await messages(postsPage, postsSrc.replace('<h1>Posts</h1>', '<h1>{{ postss }} {{ posts[0].titel }}</h1>'))
+    const page = await messages(
+      postsPage,
+      postsSrc.replace('<h1>Posts</h1>', '<h1>{{ postss }} {{ posts[0].titel }}</h1>'),
+    )
+
     assert.isTrue(page.some((m) => /postss/.test(m)))
     assert.isTrue(page.some((m) => /titel/.test(m)))
 
