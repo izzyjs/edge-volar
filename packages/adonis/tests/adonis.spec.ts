@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { test } from '@japa/runner'
-import { patchEdgeTypes } from '../index.ts'
+import { configure, patchEdgeTypes } from '../index.ts'
 import plugin from '../src/edge_lsp.ts'
 import { indexViews } from '../src/index_views.ts'
 import type { IndexGeneratorSourceConfig } from '@adonisjs/assembler/types'
@@ -111,5 +112,53 @@ test.group('edge.js typing patch', () => {
 
   test('reports a project without edge.js', ({ assert }) => {
     assert.isFalse(patchEdgeTypes(tmpApp({ 'package.json': '{}' })))
+  })
+})
+
+test.group('configure', () => {
+  test('moves edge-volar-adonis to devDependencies when installed in dependencies', async ({ assert }) => {
+    const root = tmpApp({
+      'package.json': JSON.stringify({ dependencies: { 'edge-volar-adonis': '^0.1.0' } }),
+    })
+
+    const installed: { name: string; isDevDependency: boolean }[] = []
+    const hooks: [string, string][] = []
+
+    await configure({
+      app: { appRoot: pathToFileURL(root) },
+      logger: { warning: () => {} },
+      createCodemods: async () => ({
+        installPackages: async (pkgs: { name: string; isDevDependency: boolean }[]) => {
+          installed.push(...pkgs)
+        },
+        updateRcFile: async (cb: (rc: { addAssemblerHook: (k: string, v: string) => void }) => void) => {
+          cb({ addAssemblerHook: (k, v) => hooks.push([k, v]) })
+        },
+      }),
+    } as never)
+
+    assert.deepEqual(installed, [{ name: 'edge-volar-adonis', isDevDependency: true }])
+    assert.deepEqual(hooks, [['init', 'edge-volar-adonis/index_views']])
+  })
+
+  test('does not reinstall when edge-volar-adonis is already in devDependencies', async ({ assert }) => {
+    const root = tmpApp({
+      'package.json': JSON.stringify({ devDependencies: { 'edge-volar-adonis': '^0.1.0' } }),
+    })
+
+    let installCalls = 0
+
+    await configure({
+      app: { appRoot: pathToFileURL(root) },
+      logger: { warning: () => {} },
+      createCodemods: async () => ({
+        installPackages: async () => {
+          installCalls++
+        },
+        updateRcFile: async () => {},
+      }),
+    } as never)
+
+    assert.equal(installCalls, 0)
   })
 })

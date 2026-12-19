@@ -4,6 +4,25 @@
   "version": "0.1.0",
   "private": true,
   "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
+  "categories": [
+    "Linters",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "adonis",
+    "adonisjs",
+    "edge",
+    "edge.js",
+    "livewire",
+    "lsp",
+    "templates",
+    "typescript",
+    "volar"
+  ],
+  "homepage": "https://github.com/izzyjs/edge-volar#readme",
+  "bugs": {
+    "url": "https://github.com/izzyjs/edge-volar/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -84,6 +103,11 @@
     "onLanguage:edge",
     "workspaceContains:**/*.edge"
   ],
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#18181b",
+    "theme": "dark"
+  },
   "engines": {
     "node": ">=24.0.0",
     "vscode": "^1.85.0"

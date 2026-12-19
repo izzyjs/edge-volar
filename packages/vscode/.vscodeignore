@@ -3,5 +3,6 @@
 !syntaxes/**
 !language-configuration.json
 !package.json
+!icon.png
 !README.md
 !LICENSE.md

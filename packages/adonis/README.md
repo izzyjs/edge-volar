@@ -14,10 +14,11 @@ It is a development tool: nothing from it runs in production.
 ## Install
 
 ```sh
-node ace add edge-volar-adonis
+node ace add edge-volar-adonis --dev
 ```
 
-`node ace add` installs it as a devDependency and runs its `configure`, which:
+`node ace add --dev` installs it as a devDependency and runs its `configure` (if `--dev` is omitted, `configure`
+moves it to `devDependencies`), which:
 
 1. registers the codegen hook in `adonisrc.ts`, as a lazy import (`adonisrc.ts` is also loaded in production,
    where devDependencies are absent; hooks only run in development):
@@ -64,5 +65,6 @@ devDependencies everywhere they run.
 ## Livewire and Izzy UI
 
 Libraries teach the server about their own templates through the `edgeLsp` field of their `package.json` (see
-[docs/plugins.md](../../docs/plugins.md)). The Livewire and Izzy UI plug-ins ship with `adonisjs-livewire` and
-`@izzyjs/ui`; once a release includes them, adding the library to the app is enough.
+[docs/plugins.md](https://github.com/izzyjs/edge-volar/blob/main/docs/plugins.md)). `adonisjs-livewire` (2.4+),
+`@izzyjs/edge-tags` (1.1+) and `@izzyjs/ui` (0.5+) ship their plug-ins directly in their packages, so installing
+them in your app is enough.

@@ -9,7 +9,8 @@ npx edge-volar-lsp --stdio
 ```
 
 Point your editor's LSP client at that command for the `edge` file type. VS Code users install the
-[extension](https://github.com/izzyjs/edge-volar/tree/main/packages/vscode) instead, which bundles the server.
+[Edge (Volar) extension](https://marketplace.visualstudio.com/items?itemName=izzyjs.vscode-edge-volar) instead,
+which bundles the server.
 
 The server looks for projects (folders with a `tsconfig.json`) under the workspace, loads the plug-ins of each
 one from its dependencies (`edgeLsp` field) and writes its typings into `node_modules/.edge-lsp`. Pass

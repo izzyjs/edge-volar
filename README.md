@@ -2,7 +2,7 @@
 
 <br />
 
-[![GitHub Actions][gh-workflow-image]][gh-workflow-url] ![TypeScript][typescript-image] [![License][license-image]](LICENSE.md)
+[![GitHub Actions][gh-workflow-image]][gh-workflow-url] [![VS Code Marketplace][vscode-image]][vscode-url] [![npm][npm-image]][npm-url] ![TypeScript][typescript-image] [![License][license-image]](LICENSE.md)
 
 ## Introduction
 
@@ -25,6 +25,12 @@ AdonisJS is one of them.
 <h2>{{ post.title }}</h2>
 {{ post.titel }}   {{-- Property 'titel' does not exist on type 'Post' --}}
 ```
+
+## Install
+
+- **VS Code**: install [Edge (Volar)](https://marketplace.visualstudio.com/items?itemName=izzyjs.vscode-edge-volar) from the Visual Studio Marketplace.
+- **AdonisJS**: run `node ace add edge-volar-adonis --dev` to add AdonisJS globals and typed `view.render()`.
+- **Other editors (Neovim, Zed, Sublime...)**: install `edge-volar-lsp` and point your LSP client at `edge-volar-lsp --stdio`.
 
 ## Packages
 
@@ -78,5 +84,9 @@ Edge Volar is available under the [MIT license](LICENSE.md).
 
 [gh-workflow-image]: https://img.shields.io/github/actions/workflow/status/izzyjs/edge-volar/checks.yml?branch=main&style=for-the-badge
 [gh-workflow-url]: https://github.com/izzyjs/edge-volar/actions/workflows/checks.yml
+[vscode-image]: https://img.shields.io/visual-studio-marketplace/v/izzyjs.vscode-edge-volar?label=VS%20Code&style=for-the-badge
+[vscode-url]: https://marketplace.visualstudio.com/items?itemName=izzyjs.vscode-edge-volar
+[npm-image]: https://img.shields.io/npm/v/edge-volar?style=for-the-badge
+[npm-url]: https://www.npmjs.com/package/edge-volar
 [typescript-image]: https://img.shields.io/badge/TypeScript-294E80.svg?style=for-the-badge&logo=typescript
 [license-image]: https://img.shields.io/github/license/izzyjs/edge-volar?style=for-the-badge

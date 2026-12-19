@@ -11,8 +11,10 @@ arguments.
 - Templates declare their own props in an `{{-- @ts --}}` comment.
 
 Frameworks and libraries add their own knowledge through plug-ins found in the project's dependencies (the
-`edgeLsp` field of their `package.json`). AdonisJS support comes from
-[`edge-volar-adonis`](https://github.com/izzyjs/edge-volar/tree/main/packages/adonis).
+`edgeLsp` field of their `package.json`):
+
+- **AdonisJS**: install [`edge-volar-adonis`](https://www.npmjs.com/package/edge-volar-adonis) with `node ace add edge-volar-adonis --dev`.
+- **Livewire & Izzy UI**: `adonisjs-livewire` (2.4+), `@izzyjs/edge-tags` (1.1+) and `@izzyjs/ui` (0.5+) ship their plug-ins out of the box.
 
 In Restricted Mode no plug-in runs; syntax, HTML and the template's own TypeScript still work.
 
