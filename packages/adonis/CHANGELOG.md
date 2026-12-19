@@ -1,5 +1,16 @@
 # edge-volar-adonis
 
+## 0.3.0
+
+### Minor Changes
+
+- [#17](https://github.com/izzyjs/edge-volar/pull/17) [`036e452`](https://github.com/izzyjs/edge-volar/commit/036e45267d0a07454ac5c04cd3964e8ac161f68d) Thanks [@lncitador](https://github.com/lncitador)! - Pages are typed by their controllers: the locals of every `view.render('pages/x', { ... })` under `app/` become the page's state, read with the app's own TypeScript on every save. An unknown name is an error, Ctrl/Cmd+click on a name opens its key in the controller, and each render call is its own case of a union (literal values kept), so pages narrow on `screen: 'ok'`. Pages declare nothing; a page with its own `@ts` Props keeps them. `typescript` is an optional peer dependency.
+
+### Patch Changes
+
+- Updated dependencies [[`a2851f5`](https://github.com/izzyjs/edge-volar/commit/a2851f508cf2ece7baf6f90b39746fb97f3b9ce1)]:
+  - edge-volar@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes
