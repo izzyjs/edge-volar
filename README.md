@@ -64,6 +64,7 @@ npm test
 | `npm test`                        | Japa suites: `language_core`, `language_server`, `examples`, `adonis`, `vscode` |
 | `npm run typecheck`               | `tsc` over every package, from the sources                                      |
 | `npm run lint` / `npm run format` | oxlint and oxfmt                                                                |
+| `npm run changeset`               | Adds a changeset entry for the next release                                     |
 
 To try the extension, open this folder in VS Code, run `npm run build -w vscode-edge-volar` and press F5: the
 launch configurations open each example in an Extension Development Host.

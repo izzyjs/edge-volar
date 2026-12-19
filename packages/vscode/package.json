@@ -15,13 +15,14 @@
   "main": "./dist/extension.cjs",
   "scripts": {
     "build": "node --conditions=source --import=@poppinss/ts-exec bin/build.ts",
-    "package": "npm run build && vsce package --no-dependencies --skip-license"
+    "package": "npm run build && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "edge-volar-lsp": "^0.1.0",
     "esbuild": "^0.24.0",
+    "ovsx": "^1.5.0",
     "vscode-languageclient": "^9.0.1",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1"
