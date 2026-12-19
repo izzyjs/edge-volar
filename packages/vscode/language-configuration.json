@@ -1,7 +1,9 @@
 {
   "comments": { "blockComment": ["{{--", "--}}"] },
   "brackets": [
+    ["<!--", "-->"],
     ["{{", "}}"],
+    ["{{{", "}}}"],
     ["(", ")"],
     ["[", "]"],
     ["{", "}"],
@@ -9,7 +11,7 @@
   ],
   "autoClosingPairs": [
     { "open": "{{", "close": "}}" },
-    { "open": "{{--", "close": "--}}" },
+    { "open": "{{--", "close": "--}}", "notIn": ["comment"] },
     { "open": "(", "close": ")" },
     { "open": "[", "close": "]" },
     { "open": "{", "close": "}" },
@@ -20,14 +22,32 @@
     ["(", ")"],
     ["[", "]"],
     ["{", "}"],
-    ["\"", "\""],
-    ["'", "'"],
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "'", "close": "'", "notIn": ["string", "comment"] },
     ["<", ">"]
   ],
+  "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\$\\^\\&\\*\\(\\)\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\s]+)",
   "folding": {
     "markers": {
       "start": "^\\s*@(if|each|unless|component|slot|pushTo|pushOnceTo|[A-Za-z_.]+)\\b.*\\)\\s*$",
       "end": "^\\s*@end\\b"
     }
-  }
+  },
+  "onEnterRules": [
+    {
+      "beforeText": {
+        "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)([^/>]*(?!\\/)>)[^<]*$",
+        "flags": "i"
+      },
+      "afterText": { "pattern": "^<\\/([_:\\w][_:\\w-.\\d]*)\\s*>", "flags": "i" },
+      "action": { "indent": "indentOutdent" }
+    },
+    {
+      "beforeText": {
+        "pattern": "<(?!(?:area|base|br|col|embed|hr|img|input|keygen|link|menuitem|meta|param|source|track|wbr))([_:\\w][_:\\w-.\\d]*)([^/>]*(?!\\/)>)[^<]*$",
+        "flags": "i"
+      },
+      "action": { "indent": "indent" }
+    }
+  ]
 }
