@@ -289,7 +289,8 @@ export function transformElements(
 
       // the quoted name stands for the element name, so an error on it (no such component) lands on the template
       const view = syntax.name === 'view' ? viewPath(name, o.disk, viewNames) : undefined
-      const argument = view ? `${view.before}${view.path}${view.after}` : name
+      // `menu/index.edge` is the component `menu`, as for component tags (edge.js loads either)
+      const argument = view ? `${view.before}${view.path}` : name
       pieces.push({ text: `'${argument}'`, src: o.nameAt, srcLength: name.length })
       pieces.push({ text: ', ' }, ...propsObject(o.attrs ?? '', o.attrsAt ?? o.end, syntax), { text: ')' })
       pieces.push({ text: o.kind === 'self' ? breakAfter(o) : lineAfterOpening(o) })
