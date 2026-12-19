@@ -1,5 +1,12 @@
 # edge-volar-lsp
 
+## 0.3.0
+
+### Patch Changes
+
+- Updated dependencies [[`a2851f5`](https://github.com/izzyjs/edge-volar/commit/a2851f508cf2ece7baf6f90b39746fb97f3b9ce1)]:
+  - edge-volar@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

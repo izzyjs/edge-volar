@@ -1,5 +1,11 @@
 # edge-volar
 
+## 0.3.0
+
+### Minor Changes
+
+- [#17](https://github.com/izzyjs/edge-volar/pull/17) [`a2851f5`](https://github.com/izzyjs/edge-volar/commit/a2851f508cf2ece7baf6f90b39746fb97f3b9ce1) Thanks [@lncitador](https://github.com/lncitador)! - A template typed by a plug-in (a Livewire component) is typed by that plug-in alone again: an `@ts` Props block there is ignored, as before 0.2.0. Locals passed to the view are inferred by the plug-in instead (adonisjs-livewire), so templates never repeat types. The single destructuring from 0.2.1 stays, so Props unions keep narrowing.
+
 ## 0.2.1
 
 ### Patch Changes
