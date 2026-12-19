@@ -1,5 +1,11 @@
 # edge-volar
 
+## 0.1.3
+
+### Patch Changes
+
+- [#7](https://github.com/izzyjs/edge-volar/pull/7) [`45181b4`](https://github.com/izzyjs/edge-volar/commit/45181b4f2ab8335652ef3902fdaba32c8e543e83) Thanks [@lncitador](https://github.com/lncitador)! - The language server loads the plug-ins again when a project's `package.json` or a lockfile changes, so a library added or updated while the editor is open (`npm install`, `pnpm add`) types the templates without restarting the server. Open templates are compiled again, and the typings the server writes are reported to the TypeScript project, since editors do not report changes inside `node_modules`.
+
 ## 0.1.2
 
 ## 0.1.1
