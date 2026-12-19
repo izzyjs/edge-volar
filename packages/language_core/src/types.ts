@@ -122,3 +122,11 @@ export interface CompileContext {
   /** The file is a component (under a components/ folder): `$props` is typed from its Props. */
   component?: boolean
 }
+
+/** A syntax error edge-lexer reported on a template, mapped to offsets in the original source. */
+export interface EdgeDiagnostic {
+  code: string
+  message: string
+  start: number
+  end: number
+}

@@ -1,10 +1,14 @@
 import { forEachEmbeddedCode } from '@volar/language-core'
 import ts from 'typescript'
 import { compile } from './compiler.ts'
-import type { CompileContext } from './types.ts'
+import type { CompileContext, EdgeDiagnostic } from './types.ts'
 import type { CodeInformation, IScriptSnapshot, LanguagePlugin, VirtualCode } from '@volar/language-core'
 import type {} from '@volar/typescript'
 import type { URI } from 'vscode-uri'
+
+export interface EdgeVirtualCode extends VirtualCode {
+  readonly diagnostics: EdgeDiagnostic[]
+}
 
 const whole = (length: number, data: CodeInformation) => [
   { sourceOffsets: [0], generatedOffsets: [0], lengths: [length], data },
@@ -12,7 +16,7 @@ const whole = (length: number, data: CodeInformation) => [
 
 /** Volar language plug-in for .edge files: a TypeScript code and an HTML code embedded in each template. */
 export function edgeLanguagePlugin(getCtx: (fileName: string) => CompileContext): LanguagePlugin<URI> {
-  const build = (uri: URI, snapshot: IScriptSnapshot): VirtualCode => {
+  const build = (uri: URI, snapshot: IScriptSnapshot): EdgeVirtualCode => {
     const source = snapshot.getText(0, snapshot.getLength())
     const gen = compile(source, getCtx(uri.fsPath ?? uri.path))
 
@@ -20,9 +24,10 @@ export function edgeLanguagePlugin(getCtx: (fileName: string) => CompileContext)
       id: 'root',
       languageId: 'edge',
       snapshot,
+      diagnostics: gen.diagnostics,
       mappings: whole(source.length, {
-        verification: false,
-        completion: false,
+        verification: true,
+        completion: true,
         semantic: false,
         navigation: true,
         structure: false,
