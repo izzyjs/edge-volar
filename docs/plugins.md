@@ -59,18 +59,18 @@ export default {
 }
 ````
 
-| Field                             | What it does                                                                                                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `activate({ root, log, outDir })` | Called once per project. `root` is the project folder, `outDir` the absolute folder the server writes `.d.ts` into (`node_modules/.edge-lsp`), for relative imports in what you emit. |
-| `globals`                         | Names declared by your `.d.ts`, so the template compiler treats them as globals rather than state.                                                                                    |
-| `emit()`                          | Files written into `outDir`. Every `.d.ts` there joins the project's TypeScript program, so the user's `tsconfig.json` needs no change.                                               |
-| `stateFor(relPath)`               | The type of a template's state (`relPath` is relative to `root`). `strict: true` makes an unknown name an error.                                                                      |
-| `tags`                            | Extra Edge tags your library registers with `edge.registerTag`, so the lexer parses them.                                                                                             |
-| `watch`                           | Project files whose change re-runs `emit`.                                                                                                                                            |
-| `views`                           | Template folders, relative to `root`. Without any, the server uses `views` from `edge-lsp.json`, else the first of `views/`, `resources/views/`.                                      |
-| `viewTypesDir`                    | Where the views codegen writes `views.d.ts` (default `outDir`). The AdonisJS plug-in puts it next to AdonisJS's own codegen, so `tsc` reads the same file.                            |
-| `directives` (api 3)              | Attributes whose value names a member of the template state, like Livewire's `wire:click`. See below.                                                                                 |
-| `elements` (api 3)                | HTML-like elements your library turns into Edge tags (`<x-button />`). See below.                                                                                                     |
+| Field                             | What it does                                                                                                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activate({ root, log, outDir })` | Called once per project. `root` is the project folder, `outDir` the absolute folder the server writes `.d.ts` into (`node_modules/.edge-lsp`), for relative imports in what you emit.                    |
+| `globals`                         | Names declared by your `.d.ts`, so the template compiler treats them as globals rather than state.                                                                                                       |
+| `emit()`                          | Files written into `outDir`. Every `.d.ts` there joins the project's TypeScript program, so the user's `tsconfig.json` needs no change.                                                                  |
+| `stateFor(relPath)`               | The type of a template's state (`relPath` is relative to `root`). `strict: true` makes an unknown name an error. A template that also declares `@ts` Props sees both; Props may not repeat a state name. |
+| `tags`                            | Extra Edge tags your library registers with `edge.registerTag`, so the lexer parses them.                                                                                                                |
+| `watch`                           | Project files whose change re-runs `emit`.                                                                                                                                                               |
+| `views`                           | Template folders, relative to `root`. Without any, the server uses `views` from `edge-lsp.json`, else the first of `views/`, `resources/views/`.                                                         |
+| `viewTypesDir`                    | Where the views codegen writes `views.d.ts` (default `outDir`). The AdonisJS plug-in puts it next to AdonisJS's own codegen, so `tsc` reads the same file.                                               |
+| `directives` (api 3)              | Attributes whose value names a member of the template state, like Livewire's `wire:click`. See below.                                                                                                    |
+| `elements` (api 3)                | HTML-like elements your library turns into Edge tags (`<x-button />`). See below.                                                                                                                        |
 
 `api` is `3`, or `2` for a plug-in without `directives`, `elements` or `tags[].call`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
 the server keeps running.

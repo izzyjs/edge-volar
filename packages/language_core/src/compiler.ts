@@ -63,6 +63,19 @@ const DIRECTIVE: CodeInformation = {
   format: false,
 }
 
+/** Source offset of the `Props` name in `export interface Props` / `export type Props` of the @ts blocks */
+function propsName(header: { text: string; src?: number }[]): number | undefined {
+  for (const h of header) {
+    const m = /\bexport\s+(?:interface|type)\s+(Props)\b/.exec(h.text)
+
+    if (m && h.src !== undefined) {
+      return h.src + m.index + m[0].length - 'Props'.length
+    }
+  }
+
+  return undefined
+}
+
 /** `wire:click="increment"` (HTML attribute) and `'wire:click': 'increment'` (component argument) for a prefix */
 export function directivePattern(prefix: string): RegExp {
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -463,10 +476,22 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     push('\n')
   }
 
-  // `{{-- @ts export interface Props {...} --}}`: the template declares its own state (unless a plug-in already typed it)
-  const ownProps = !ctx.stateType && /\bexport\s+(?:interface|type)\s+Props\b/.test(headerText)
-  const stateType = ctx.stateType ?? (ownProps ? 'Props' : 'Record<string, any>')
+  // `{{-- @ts export interface Props {...} --}}`: what the template expects from render(). With a plug-in state (a
+  // Livewire component) the template sees both, and Props may not repeat a state name: that state is already there.
+  const declaresProps = /\bexport\s+(?:interface|type)\s+Props\b/.test(headerText)
+  const ownProps = !ctx.stateType && declaresProps
+  const pluginState = ctx.stateType && declaresProps ? `${ctx.stateType} & Props` : ctx.stateType
+  const stateType = pluginState ?? (ownProps ? 'Props' : 'Record<string, any>')
   const strict = ctx.strictState || ownProps
+
+  if (ctx.stateType && declaresProps) {
+    // `export const Props` (a value beside the interface) fails when a key is state too; the error lands on `Props`
+    const name = propsName(header)
+    push('export const ')
+    push('Props', name, HOIST)
+    push(`: __PropsNotState<Props, ${ctx.stateType}> = true;\n`)
+  }
+
   push(`export async function __render(__state: ${stateType}) {\n`)
 
   if (ownProps && ctx.component) {
