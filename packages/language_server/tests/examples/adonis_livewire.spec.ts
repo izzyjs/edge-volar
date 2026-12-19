@@ -1,0 +1,91 @@
+// examples/adonis_livewire: AdonisJS + adonisjs-livewire + @izzyjs/edge-tags + Izzy UI, with the plug-ins those
+// packages publish (edgeLsp fields). Needs `npm run setup:examples` (Livewire codegen). Edits stay in memory.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test } from '@japa/runner'
+import { at, positionOf, startServer, targetOf, type Server } from '../helpers/lsp_client.ts'
+
+const APP = fileURLToPath(new URL('../../../../examples/adonis_livewire', import.meta.url))
+const views = path.join(APP, 'resources/views')
+const counter = path.join(views, 'livewire/counter.edge')
+const home = path.join(views, 'pages/home.edge')
+const counterSrc = fs.readFileSync(counter, 'utf8')
+const homeSrc = fs.readFileSync(home, 'utf8')
+
+test.group('example: AdonisJS + Livewire + edge-tags', (group) => {
+  let server: Server
+
+  const messages = async (file: string, text?: string) => {
+    const found = await server.diagnostics(server.open(file, text))
+
+    return found.map((d) => ({ at: at(d.range.start), message: d.message.replace(/\s+/g, ' ') }))
+  }
+
+  group.setup(async () => {
+    if (!fs.existsSync(path.join(APP, '.adonisjs/livewire/components.json'))) {
+      throw new Error('examples/adonis_livewire has no Livewire codegen: run `npm run setup:examples` first')
+    }
+
+    server = await startServer(APP)
+
+    return () => server.stop()
+  })
+
+  test('loads the plug-ins the installed packages publish', ({ assert }) => {
+    const project = server.logs.find((l) => l.includes('project .')) ?? ''
+
+    for (const name of ['livewire', 'edge-tags', 'adonis']) {
+      assert.include(project, name)
+    }
+  })
+
+  test('the Livewire templates have no errors', async ({ assert }) => {
+    for (const rel of ['livewire/counter.edge', 'livewire/posts.edge']) {
+      const found = await messages(path.join(views, rel))
+      assert.deepEqual(found, [], rel)
+    }
+  })
+
+  test('a component template is typed by its class', async ({ assert }) => {
+    const edited = counterSrc
+      .replace('Somar {{ step }}', 'Somar {{ stpe }}')
+      .replace("'wire:click': 'decrement'", "'wire:click': 'decremnt'")
+
+    const found = await messages(counter, edited)
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'stpe')) && /Counter/.test(d.message)))
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'decremnt')) && /decrement/.test(d.message)))
+
+    const uri = server.open(counter, counterSrc)
+    const hover = await server.hover(uri, positionOf(counterSrc, '{{ count', 4))
+    assert.match(JSON.stringify(hover), /number/)
+    const toClass = await server.definitions(uri, positionOf(counterSrc, '{{ count', 4))
+    assert.isTrue(toClass.some((d) => targetOf(d).endsWith('app/livewire/counter.ts')))
+    const actions = await server.completions(uri, positionOf(counterSrc, "'wire:click': 'increment'", 16))
+    assert.includeMembers(actions, ['increment', 'decrement', '$refresh'])
+    assert.notInclude(actions, 'count')
+  })
+
+  test('<livewire:...> checks the component and the types of its props', async ({ assert }) => {
+    const edited = homeSrc.replace(
+      '</body>',
+      '<livewire:counter count="5" class="mt-2" />\n<livewire:counter :count="5" />\n<livewire:countr />\n</body>',
+    )
+
+    const found = await messages(home, edited)
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'count="5"')) && /number/.test(d.message)))
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'countr')) && /countr/.test(d.message)))
+    assert.lengthOf(found, 2, found.map((d) => d.message).join(' | '))
+  })
+
+  test('edge-tags elements are typed in their scope and open their component', async ({ assert }) => {
+    const edited = counterSrc.replace('<ul>', '<x-ui.button :tone="stpe" label="Hi {{ step }}" />\n  <ul>')
+    const found = await messages(counter, edited)
+    assert.isTrue(found.some((d) => d.at === at(positionOf(edited, 'stpe')) && /Counter/.test(d.message)))
+    assert.lengthOf(found, 1, found.map((d) => d.message).join(' | '))
+
+    const uri = server.open(counter, edited)
+    const toComponent = await server.definitions(uri, positionOf(edited, '<x-ui.button', 5))
+    assert.isTrue(toComponent.some((d) => targetOf(d).endsWith('components/ui/button.edge')))
+  })
+})
