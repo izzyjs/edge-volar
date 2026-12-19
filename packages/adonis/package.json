@@ -55,10 +55,14 @@
   },
   "peerDependencies": {
     "@adonisjs/assembler": "^8.0.0",
-    "@adonisjs/core": "^7.0.0"
+    "@adonisjs/core": "^7.0.0",
+    "typescript": ">=5.0.0"
   },
   "peerDependenciesMeta": {
     "@adonisjs/assembler": {
+      "optional": true
+    },
+    "typescript": {
       "optional": true
     }
   },

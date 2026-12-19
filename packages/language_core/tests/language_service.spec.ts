@@ -32,17 +32,9 @@ const files = {
     "{{-- @ts\n  interface Props { tone?: 'a' | 'b' }\n  declare const $props: Props\n  const bad: number = 's'\n--}}\n{{ $props.tone }} {{ $props.tonee }}\n",
     {},
   ],
-  'c10.edge': [
-    '{{-- @ts\nexport interface Props { total: number }\n--}}\n{{ count }} {{ total.toFixed() }} {{ nope }}\n',
-    counter,
-  ],
-  'c11.edge': [
-    '{{-- @ts\nexport interface Props { count: number; total: number }\n--}}\n{{ count }} {{ total }}\n',
-    counter,
-  ],
   'c12.edge': [
-    '{{-- @ts\nexport type Props = { failed: true; rows: null } | { failed: false; rows: string[] }\n--}}\n@if(failed)\n  {{ count }}\n@else\n  {{ rows.length }}\n@end\n{{ rows.length }}\n',
-    counter,
+    '{{-- @ts\nexport type Props = { failed: true; rows: null } | { failed: false; rows: string[] }\n--}}\n@if(failed)\n  {{ failed }}\n@else\n  {{ rows.length }}\n@end\n{{ rows.length }}\n',
+    {},
   ],
 } satisfies Record<string, [string, CompileContext]>
 
@@ -188,25 +180,9 @@ test.group('language service', (group) => {
     assert.includeMembers(got, [lc(src, offsetOf(src, 'tonee')), lc(src, offsetOf(src, 'bad'))])
   })
 
-  test('a plug-in state and the Props of the template are both in scope', async ({ assert }) => {
-    const [src] = files['c10.edge']
-    const errors = await diagnostics('c10.edge')
-    assert.deepEqual(errors, [lc(src, offsetOf(src, 'nope'))])
-  })
-
   test('a Props union narrows on its discriminant', async ({ assert }) => {
     const [src] = files['c12.edge']
     const errors = await diagnostics('c12.edge')
     assert.deepEqual(errors, [lc(src, offsetOf(src, 'rows.length', 2))])
-  })
-
-  test('Props may not repeat a name of the plug-in state: the error lands on Props', async ({ assert }) => {
-    const [src] = files['c11.edge']
-    const found = await checker.check(path.join(dir, 'c11.edge'))
-    assert.deepEqual(
-      found.map((d) => `${d.range.start.line + 1}:${d.range.start.character + 1}`),
-      [lc(src, offsetOf(src, 'Props'))],
-    )
-    assert.include(String(found[0].message), 'already component state, remove from Props: count')
   })
 })

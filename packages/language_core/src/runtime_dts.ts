@@ -60,8 +60,6 @@ declare function __e(value: unknown): void
 /** A directive that calls a method (Livewire's wire:click...): only the state's methods are visible through it */
 type EdgeStateMethods<T> = { [K in keyof T as T[K] extends (...args: any[]) => unknown ? K : never]: T[K] }
 declare function __methods<T>(state: T): EdgeStateMethods<T>
-/** Props of a template whose state comes from a plug-in: a name of that state is already in scope, render() must not pass it */
-type __PropsNotState<P, S> = [keyof P & keyof S] extends [never] ? true : \`already component state, remove from Props: \${keyof P & keyof S & string}\`
 declare function __each<T>(value: T): Iterable<__EachItem<T>>
 declare function __loose(state: any): any
 declare function __slot(...args: any[]): void
