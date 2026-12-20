@@ -49,12 +49,12 @@ function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
 function ensureContentTypes(xml: string): string {
   let out = xml
 
-  if (!/Extension="cjs"/i.test(out)) {
-    out = out.replace('</Types>', '<Default Extension="cjs" ContentType="application/javascript"/></Types>')
+  if (!/Extension="\.?cjs"/i.test(out)) {
+    out = out.replace('</Types>', '<Default Extension=".cjs" ContentType="application/octet-stream"/></Types>')
   }
 
-  if (!/Extension="json"/i.test(out)) {
-    out = out.replace('</Types>', '<Default Extension="json" ContentType="application/json"/></Types>')
+  if (!/Extension="\.?json"/i.test(out)) {
+    out = out.replace('</Types>', '<Default Extension=".json" ContentType="application/json"/></Types>')
   }
 
   return out
