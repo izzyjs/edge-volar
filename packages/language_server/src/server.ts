@@ -33,8 +33,13 @@ import { edgeHoverPlugin } from './hover.ts'
 import { createHtmlDataProviders } from './html_data.ts'
 import { edgeHybridTsPlugin, virtualTsPath, type TsServerRequester } from './hybrid_ts.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
-import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
-import type { CompletionItem } from '@volar/language-server'
+import type {
+  CancellationToken,
+  CompletionItem,
+  DidChangeWatchedFilesParams,
+  Language,
+  Range,
+} from '@volar/language-server'
 
 /** One per project (a folder with tsconfig.json): its plug-ins, template folders and component tags. */
 interface Project {
@@ -167,8 +172,6 @@ export function startServer() {
   /** Hybrid Mode state: delegates TypeScript queries to the editor's tsserver via `tsserver/request`. */
   let hybridMode = false
   let dtsVersion = 1
-  let tsRequestSeq = 0
-  const tsPending = new Map<number, (res: unknown) => void>()
 
   const notifyHtmlDataChanged = () => {
     for (const listener of htmlDataListeners) {
@@ -193,31 +196,25 @@ export function startServer() {
     return extra
   }
 
-  const tsserverRequest: TsServerRequester = <T = unknown>(command: string, args: unknown): Promise<T | null> =>
-    new Promise((resolve) => {
-      const id = ++tsRequestSeq
-
-      const timer = setTimeout(() => {
-        if (tsPending.delete(id)) {
-          resolve(null)
-        }
-      }, 15_000)
-
-      tsPending.set(id, (res) => {
-        clearTimeout(timer)
-        resolve((res as T | null | undefined) ?? null)
-      })
-      void connection.sendNotification('tsserver/request', { id, command, args })
-    })
-
-  connection.onNotification('tsserver/response', (payload: { id: number; result: unknown }) => {
-    const resolve = tsPending.get(payload.id)
-
-    if (resolve) {
-      tsPending.delete(payload.id)
-      resolve(payload.result)
+  const tsserverRequest: TsServerRequester = async <T = unknown>(
+    command: string,
+    args: unknown,
+    token?: CancellationToken,
+  ): Promise<T | null> => {
+    if (token?.isCancellationRequested) {
+      return null
     }
-  })
+
+    try {
+      const result = token
+        ? await connection.sendRequest<T | null>('tsserver/request', { command, args }, token)
+        : await connection.sendRequest<T | null>('tsserver/request', { command, args })
+
+      return result ?? null
+    } catch {
+      return null
+    }
+  }
 
   /** the deepest known project folder that contains the file (monorepos, nested apps) */
   const projectFor = (fileName: string) => {
@@ -362,12 +359,29 @@ export function startServer() {
 
     const initOptions = params.initializationOptions as { trusted?: boolean; hybridMode?: boolean } | undefined
     trusted = initOptions?.trusted !== false
-    hybridMode = initOptions?.hybridMode === true
+    let requestedHybrid = initOptions?.hybridMode === true
+
+    if (requestedHybrid) {
+      const ping = await Promise.race([
+        tsserverRequest<{ ok?: boolean; tsVersion?: string }>('_edge:ping', {}),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+      ])
+
+      if (ping?.ok) {
+        hybridMode = true
+        log(`[edge-lsp] Hybrid Mode (delegating TypeScript ${ping.tsVersion ?? ''} to editor tsserver)`)
+      } else {
+        requestedHybrid = false
+        hybridMode = false
+        log(
+          '[edge-lsp] Hybrid Mode unavailable (tsserver plugin did not respond to _edge:ping), falling back to Standalone',
+        )
+      }
+    }
+
     const ts = hybridMode ? ownTs : tsFor(workspaceRoot)
 
-    if (hybridMode) {
-      log('[edge-lsp] Hybrid Mode (delegating TypeScript to editor tsserver)')
-    } else {
+    if (!hybridMode) {
       log(`[edge-lsp] TypeScript ${ts.version}`)
     }
 
@@ -547,7 +561,8 @@ export function startServer() {
         const uri = URI.parse(document.uri)
 
         if (uri.path.endsWith('.edge')) {
-          void tsserverRequest('_edge:close', { file: virtualTsPath(uri.fsPath) })
+          const p = projectFor(uri.fsPath)
+          void tsserverRequest('_edge:close', { file: virtualTsPath(uri.fsPath), projectRoot: p?.root })
         }
       })
     }
@@ -574,12 +589,12 @@ export function startServer() {
         pending.delete(p.root)
 
         if (reload) {
-          void reloadProject(p)
+          void reloadProject(p).catch((err) => log(`[edge-lsp] reload error: ${String(err)}`))
         } else {
           reportWritten(sync(p.root, p.plugins))
           // what a plug-in watches (Livewire's components.json) can change a template's state type: compile the open
           // templates again, or they keep the context they were compiled with
-          recompileOpen(p)
+          void recompileOpen(p).catch((err) => log(`[edge-lsp] recompile error: ${String(err)}`))
         }
       }, 400)
 
@@ -663,7 +678,7 @@ export function startServer() {
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)
     notifyHtmlDataChanged()
-    recompileOpen(p)
+    await recompileOpen(p)
   }
 
   connection.onShutdown(server.shutdown)

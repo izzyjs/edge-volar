@@ -1,32 +1,55 @@
-// Volar LanguageServicePlugin for Hybrid Mode: delegates TypeScript queries (diagnostics, hover, completions,
-// go-to-definition, and state members) to VS Code's warm tsserver via edge-volar-ts-plugin (`_edge:*`).
+// Volar LanguageServicePlugin for Hybrid Mode: delegates TypeScript queries (diagnostics, hover, completions + resolve,
+// go-to-definition, references, rename, signature help, document highlight, and state members) to VS Code's warm
+// tsserver via edge-volar-ts-plugin (`_edge:*`).
 import fs from 'node:fs'
 import { URI } from 'vscode-uri'
 import type {
   EdgeTsBaseArgs,
+  EdgeTsCompletionDetailsResult,
   EdgeTsCompletionResult,
-  EdgeTsDiagnosticItem,
-  EdgeTsHoverResult,
-  EdgeTsStateMember,
   EdgeTsDefinitionResult,
+  EdgeTsDiagnosticItem,
+  EdgeTsHighlightSpan,
+  EdgeTsHoverResult,
+  EdgeTsNeedText,
+  EdgeTsReferenceLocation,
+  EdgeTsRenameResult,
+  EdgeTsSignatureHelpResult,
+  EdgeTsStateMember,
 } from './ts_plugin.ts'
 import type {
+  CancellationToken,
   CompletionItem,
   CompletionItemKind,
+  DocumentHighlight,
   LanguageServicePlugin,
+  Location,
   LocationLink,
   Position,
+  TextEdit,
 } from '@volar/language-service'
 import type { DirectiveSet, DirectiveTarget } from 'edge-volar'
 import type ts from 'typescript'
 
-export type TsServerRequester = <T = unknown>(command: string, args: unknown) => Promise<T | null>
+export type TsServerRequester = <T = unknown>(
+  command: string,
+  args: unknown,
+  token?: CancellationToken,
+) => Promise<T | null>
 
 export interface HybridProjectInfo {
   root: string
   extraDts: string[]
   dtsVersion: number
   directives: DirectiveSet[]
+}
+
+interface HybridCompletionData {
+  sourceUri: string
+  offset: number
+  name: string
+  source?: string
+  data?: ts.CompletionEntryData
 }
 
 const KIND = { method: 2, field: 5, value: 12 } as const
@@ -93,27 +116,101 @@ function tsCategoryToSeverity(category: number): 1 | 2 | 3 | 4 {
   return 4
 }
 
-function partsToString(parts: ts.SymbolDisplayPart[] | undefined): string {
-  return (parts ?? []).map((p) => p.text).join('')
+/** Converts TypeScript SymbolDisplayParts to Markdown, formatting `{@link ...}` parts cleanly. */
+function partsToMarkdown(parts: ts.SymbolDisplayPart[] | undefined): string {
+  if (!parts?.length) {
+    return ''
+  }
+
+  let out = ''
+  let i = 0
+
+  while (i < parts.length) {
+    const part = parts[i]
+
+    if (part.kind === 'link') {
+      // Collect linkName and optional linkText until closing link part (`}`)
+      let target = ''
+      let label = ''
+      i += 1
+
+      while (i < parts.length && parts[i].kind !== 'link') {
+        if (parts[i].kind === 'linkName') {
+          target += parts[i].text
+        } else if (parts[i].kind === 'linkText') {
+          label += parts[i].text
+        }
+
+        i += 1
+      }
+
+      const trimmedTarget = target.trim()
+      const trimmedLabel = label.trim()
+
+      if (/^https?:\/\//.test(trimmedTarget)) {
+        out += `[${trimmedLabel || trimmedTarget}](${trimmedTarget})`
+      } else if (trimmedTarget) {
+        out += trimmedLabel ? `${trimmedLabel} (\`${trimmedTarget}\`)` : `\`${trimmedTarget}\``
+      }
+    } else {
+      out += part.text
+    }
+
+    i += 1
+  }
+
+  return out
 }
 
-function formatHoverMarkdown(hover: EdgeTsHoverResult): string {
-  const sections: string[] = []
-  const display = partsToString(hover.displayParts).trim()
+function formatTagMarkdown(tag: ts.JSDocTagInfo): string {
+  const parts = tag.text ?? []
 
-  if (display) {
+  if (tag.name === 'param' || tag.name === 'template') {
+    const namePart = parts.find((p) => p.kind === 'parameterName' || p.kind === 'typeParameterName')
+
+    const rest = partsToMarkdown(parts.filter((p) => p !== namePart))
+      .replace(/^\s*[-—]?\s*/, '')
+      .trim()
+
+    if (namePart) {
+      return rest ? `_@${tag.name}_ \`${namePart.text}\` — ${rest}` : `_@${tag.name}_ \`${namePart.text}\``
+    }
+  }
+
+  const text = partsToMarkdown(parts).trim()
+
+  if (tag.name === 'default' && text) {
+    return `_@default_ \`${text}\``
+  }
+
+  return text ? `_@${tag.name}_ — ${text}` : `_@${tag.name}_`
+}
+
+function formatDocsMarkdown(
+  displayParts: ts.SymbolDisplayPart[] | undefined,
+  documentation: ts.SymbolDisplayPart[] | undefined,
+  tags: ts.JSDocTagInfo[] | undefined,
+  includeCodeBlock = true,
+): string {
+  const sections: string[] = []
+
+  const display = (displayParts ?? [])
+    .map((p) => p.text)
+    .join('')
+    .trim()
+
+  if (includeCodeBlock && display) {
     sections.push(`\`\`\`typescript\n${display}\n\`\`\``)
   }
 
-  const doc = partsToString(hover.documentation).trim()
+  const doc = partsToMarkdown(documentation).trim()
 
   if (doc) {
     sections.push(doc)
   }
 
-  for (const tag of hover.tags ?? []) {
-    const text = partsToString(tag.text).trim()
-    sections.push(text ? `*@${tag.name}* — ${text}` : `*@${tag.name}*`)
+  for (const tag of tags ?? []) {
+    sections.push(formatTagMarkdown(tag))
   }
 
   return sections.join('\n\n')
@@ -192,23 +289,42 @@ function memberItems(
 
 export const virtualTsPath = (edgeFsPath: string) => `${edgeFsPath.replaceAll('\\', '/')}.__edge__.ts`
 
+const isNeedText = (res: unknown): res is EdgeTsNeedText => {
+  if (!res || typeof res !== 'object') {
+    return false
+  }
+
+  return 'needText' in res && (res as EdgeTsNeedText).needText === true
+}
+
 export function edgeHybridTsPlugin(
   request: TsServerRequester,
   projectOf: (fileName: string) => HybridProjectInfo | undefined,
 ): LanguageServicePlugin {
+  // Tracks the last virtual TS text sent per file so unchanged hover/completion calls skip resending full text.
+  const syncedFiles = new Map<string, { version: number; text: string }>()
+
   return {
     name: 'edge-hybrid-ts',
     capabilities: {
       diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false },
       hoverProvider: true,
       definitionProvider: true,
-      completionProvider: { triggerCharacters: ['.', '"', "'", '`', '/', '@', '<', '#', ':'] },
+      referencesProvider: true,
+      renameProvider: { prepareProvider: true },
+      signatureHelpProvider: { triggerCharacters: ['(', ',', '<'], retriggerCharacters: [')'] },
+      documentHighlightProvider: true,
+      completionProvider: {
+        triggerCharacters: ['.', '"', "'", '`', '/', '@', '<', '#', ':'],
+        resolveProvider: true,
+      },
     },
     create(context) {
-      const baseArgsFor = (
+      const prepareArgs = (
         sourceUri: URI,
         tsText: string,
-      ): { info: HybridProjectInfo; args: EdgeTsBaseArgs } | undefined => {
+        forceText = false,
+      ): { info: HybridProjectInfo; args: EdgeTsBaseArgs; fullText: string } | undefined => {
         if (!sourceUri.path.endsWith('.edge')) {
           return undefined
         }
@@ -219,11 +335,27 @@ export function edgeHybridTsPlugin(
           return undefined
         }
 
+        const file = virtualTsPath(sourceUri.fsPath)
+        const prev = syncedFiles.get(file)
+        let version: number
+        let includeText: boolean
+
+        if (!prev || prev.text !== tsText) {
+          version = (prev?.version ?? 0) + 1
+          syncedFiles.set(file, { version, text: tsText })
+          includeText = true
+        } else {
+          version = prev.version
+          includeText = forceText
+        }
+
         return {
           info,
+          fullText: tsText,
           args: {
-            file: virtualTsPath(sourceUri.fsPath),
-            text: tsText,
+            file,
+            version,
+            ...(includeText && { text: tsText }),
             projectRoot: info.root,
             extraDts: info.extraDts,
             dtsVersion: info.dtsVersion,
@@ -231,8 +363,78 @@ export function edgeHybridTsPlugin(
         }
       }
 
+      /** Sends a `_edge:*` request, automatically retrying once with full text if tsserver restarted. */
+      const query = async <T>(opts: {
+        command: string
+        sourceUri: URI
+        tsText: string
+        extra?: Record<string, unknown>
+        token?: CancellationToken
+      }): Promise<{ info: HybridProjectInfo; args: EdgeTsBaseArgs; data: T | null } | undefined> => {
+        const ctx = prepareArgs(opts.sourceUri, opts.tsText, false)
+
+        if (!ctx) {
+          return undefined
+        }
+
+        const extra = opts.extra ?? {}
+        let res = await request<T | EdgeTsNeedText>(opts.command, { ...ctx.args, ...extra }, opts.token)
+
+        if (isNeedText(res)) {
+          const retryCtx = prepareArgs(opts.sourceUri, opts.tsText, true)
+
+          if (!retryCtx) {
+            return undefined
+          }
+
+          res = await request<T | EdgeTsNeedText>(opts.command, { ...retryCtx.args, ...extra }, opts.token)
+
+          if (isNeedText(res)) {
+            return { info: retryCtx.info, args: retryCtx.args, data: null }
+          }
+
+          return { info: retryCtx.info, args: retryCtx.args, data: res }
+        }
+
+        return { info: ctx.info, args: ctx.args, data: res }
+      }
+
+      const toLocation = (
+        loc: EdgeTsReferenceLocation,
+        virtualFile: string,
+        document: { uri: string; positionAt: (offset: number) => Position },
+      ): Location | undefined => {
+        const norm = loc.fileName.replaceAll('\\', '/')
+
+        if (norm === virtualFile) {
+          return {
+            uri: document.uri,
+            range: {
+              start: document.positionAt(loc.start),
+              end: document.positionAt(loc.start + loc.length),
+            },
+          }
+        }
+
+        let targetText = ''
+
+        try {
+          targetText = fs.readFileSync(loc.fileName, 'utf8')
+        } catch {
+          return undefined
+        }
+
+        return {
+          uri: URI.file(loc.fileName).toString(),
+          range: {
+            start: offsetToPosition(targetText, loc.start),
+            end: offsetToPosition(targetText, loc.start + loc.length),
+          },
+        }
+      }
+
       return {
-        async provideDiagnostics(document) {
+        async provideDiagnostics(document, token) {
           if (document.languageId !== 'typescript') {
             return undefined
           }
@@ -243,15 +445,14 @@ export function edgeHybridTsPlugin(
             return undefined
           }
 
-          const ctx = baseArgsFor(decoded[0], document.getText())
+          const out = await query<{ items?: EdgeTsDiagnosticItem[] }>({
+            command: '_edge:diagnostics',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            token,
+          })
 
-          if (!ctx) {
-            return undefined
-          }
-
-          const res = await request<{ items?: EdgeTsDiagnosticItem[] }>('_edge:diagnostics', ctx.args)
-
-          return (res?.items ?? []).map((d) => {
+          return (out?.data?.items ?? []).map((d) => {
             const tags: (1 | 2)[] = []
 
             if (d.unnecessary) {
@@ -276,7 +477,7 @@ export function edgeHybridTsPlugin(
           })
         },
 
-        async provideHover(document, position) {
+        async provideHover(document, position, token) {
           if (document.languageId !== 'typescript') {
             return undefined
           }
@@ -287,22 +488,21 @@ export function edgeHybridTsPlugin(
             return undefined
           }
 
-          const ctx = baseArgsFor(decoded[0], document.getText())
-
-          if (!ctx) {
-            return undefined
-          }
-
-          const res = await request<EdgeTsHoverResult>('_edge:hover', {
-            ...ctx.args,
-            offset: document.offsetAt(position),
+          const out = await query<EdgeTsHoverResult>({
+            command: '_edge:hover',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position) },
+            token,
           })
+
+          const res = out?.data
 
           if (!res) {
             return undefined
           }
 
-          const value = formatHoverMarkdown(res)
+          const value = formatDocsMarkdown(res.displayParts, res.documentation, res.tags, true)
 
           if (!value) {
             return undefined
@@ -317,7 +517,7 @@ export function edgeHybridTsPlugin(
           }
         },
 
-        async provideCompletionItems(document, position, completionContext) {
+        async provideCompletionItems(document, position, completionContext, token) {
           const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
 
           if (!decoded || !decoded[0].path.endsWith('.edge')) {
@@ -367,36 +567,37 @@ export function edgeHybridTsPlugin(
             }
 
             const tsText = tsCode.snapshot.getText(0, tsCode.snapshot.getLength())
-            const ctx = baseArgsFor(decoded[0], tsText)
 
-            if (!ctx) {
-              return undefined
-            }
-
-            const res = await request<{ members?: EdgeTsStateMember[] }>('_edge:stateMembers', {
-              ...ctx.args,
-              want,
-              skipHoisted: false,
+            const out = await query<{ members?: EdgeTsStateMember[] }>({
+              command: '_edge:stateMembers',
+              sourceUri: decoded[0],
+              tsText,
+              extra: { want, skipHoisted: false },
+              token,
             })
 
-            return { isIncomplete: false, items: memberItems(res?.members ?? [], want, active) }
+            return { isIncomplete: false, items: memberItems(out?.data?.members ?? [], want, active) }
           }
 
           if (document.languageId !== 'typescript') {
             return undefined
           }
 
-          const ctx = baseArgsFor(decoded[0], document.getText())
+          const offset = document.offsetAt(position)
 
-          if (!ctx) {
-            return undefined
-          }
-
-          const res = await request<EdgeTsCompletionResult>('_edge:completions', {
-            ...ctx.args,
-            offset: document.offsetAt(position),
-            triggerCharacter: completionContext.triggerCharacter,
+          const out = await query<EdgeTsCompletionResult>({
+            command: '_edge:completions',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: {
+              offset,
+              triggerCharacter: completionContext.triggerCharacter,
+              directivePrefixes: info.directives.map((d) => d.prefix),
+            },
+            token,
           })
+
+          const res = out?.data
 
           if (!res) {
             return undefined
@@ -462,10 +663,19 @@ export function edgeHybridTsPlugin(
 
             seen.add(e.name)
 
+            const itemData: HybridCompletionData = {
+              sourceUri: decoded[0].toString(),
+              offset,
+              name: e.name,
+              ...(e.source && { source: e.source }),
+              ...(e.data && { data: e.data }),
+            }
+
             const item: CompletionItem = {
               label: e.name,
               kind: tsKindToLsp(e.kind),
               sortText: e.sortText,
+              data: itemData,
             }
 
             if (e.insertText !== undefined) {
@@ -492,7 +702,56 @@ export function edgeHybridTsPlugin(
           return { isIncomplete: false, items }
         },
 
-        async provideDefinition(document, position) {
+        async resolveCompletionItem(item, token) {
+          const data = item.data as HybridCompletionData | undefined
+
+          if (!data?.sourceUri || !data.name) {
+            return item
+          }
+
+          const sourceUri = URI.parse(data.sourceUri)
+          const tsCode = context.language.scripts.get(sourceUri)?.generated?.embeddedCodes.get('ts')
+
+          if (!tsCode) {
+            return item
+          }
+
+          const tsText = tsCode.snapshot.getText(0, tsCode.snapshot.getLength())
+
+          const out = await query<EdgeTsCompletionDetailsResult>({
+            command: '_edge:completionDetails',
+            sourceUri,
+            tsText,
+            extra: {
+              offset: data.offset,
+              name: data.name,
+              ...(data.source && { source: data.source }),
+              ...(data.data && { data: data.data }),
+            },
+            token,
+          })
+
+          const details = out?.data
+
+          if (!details) {
+            return item
+          }
+
+          const detail = (details.displayParts ?? [])
+            .map((p) => p.text)
+            .join('')
+            .trim()
+
+          const docs = formatDocsMarkdown(undefined, details.documentation, details.tags, false)
+
+          return {
+            ...item,
+            ...(detail && { detail }),
+            ...(docs && { documentation: { kind: 'markdown', value: docs } }),
+          }
+        },
+
+        async provideDefinition(document, position, token) {
           if (document.languageId !== 'typescript') {
             return undefined
           }
@@ -503,18 +762,17 @@ export function edgeHybridTsPlugin(
             return undefined
           }
 
-          const ctx = baseArgsFor(decoded[0], document.getText())
-
-          if (!ctx) {
-            return undefined
-          }
-
-          const res = await request<EdgeTsDefinitionResult>('_edge:definition', {
-            ...ctx.args,
-            offset: document.offsetAt(position),
+          const out = await query<EdgeTsDefinitionResult>({
+            command: '_edge:definition',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position) },
+            token,
           })
 
-          if (!res?.definitions.length) {
+          const res = out?.data
+
+          if (!out || !res?.definitions.length) {
             return undefined
           }
 
@@ -528,7 +786,7 @@ export function edgeHybridTsPlugin(
           for (const def of res.definitions) {
             const normDef = def.fileName.replaceAll('\\', '/')
 
-            if (normDef === ctx.args.file) {
+            if (normDef === out.args.file) {
               const start = document.positionAt(def.start)
               const end = document.positionAt(def.start + def.length)
               links.push({
@@ -570,6 +828,201 @@ export function edgeHybridTsPlugin(
           }
 
           return links
+        },
+
+        async provideReferences(document, position, _referenceContext, token) {
+          if (document.languageId !== 'typescript') {
+            return undefined
+          }
+
+          const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
+
+          if (!decoded) {
+            return undefined
+          }
+
+          const out = await query<{ locations?: EdgeTsReferenceLocation[] }>({
+            command: '_edge:references',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position) },
+            token,
+          })
+
+          if (!out?.data?.locations?.length) {
+            return undefined
+          }
+
+          const results: Location[] = []
+
+          for (const loc of out.data.locations) {
+            const mapped = toLocation(loc, out.args.file, document)
+
+            if (mapped) {
+              results.push(mapped)
+            }
+          }
+
+          return results
+        },
+
+        async provideRenameRange(document, position, token) {
+          if (document.languageId !== 'typescript') {
+            return undefined
+          }
+
+          const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
+
+          if (!decoded) {
+            return undefined
+          }
+
+          const out = await query<EdgeTsRenameResult>({
+            command: '_edge:rename',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position), prepareOnly: true },
+            token,
+          })
+
+          const res = out?.data
+
+          if (!res?.canRename || !res.triggerSpan) {
+            return undefined
+          }
+
+          return {
+            start: document.positionAt(res.triggerSpan.start),
+            end: document.positionAt(res.triggerSpan.start + res.triggerSpan.length),
+          }
+        },
+
+        async provideRenameEdits(document, position, newName, token) {
+          if (document.languageId !== 'typescript') {
+            return undefined
+          }
+
+          const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
+
+          if (!decoded) {
+            return undefined
+          }
+
+          const out = await query<EdgeTsRenameResult>({
+            command: '_edge:rename',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position), prepareOnly: false },
+            token,
+          })
+
+          const res = out?.data
+
+          if (!out || !res?.canRename || !res.locations?.length) {
+            return undefined
+          }
+
+          const changes: Record<string, TextEdit[]> = {}
+
+          for (const loc of res.locations) {
+            const mapped = toLocation(loc, out.args.file, document)
+
+            if (!mapped) {
+              continue
+            }
+
+            const list = changes[mapped.uri] ?? []
+            list.push({ range: mapped.range, newText: newName })
+            changes[mapped.uri] = list
+          }
+
+          return { changes }
+        },
+
+        async provideSignatureHelp(document, position, _signatureContext, token) {
+          if (document.languageId !== 'typescript') {
+            return undefined
+          }
+
+          const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
+
+          if (!decoded) {
+            return undefined
+          }
+
+          const out = await query<EdgeTsSignatureHelpResult>({
+            command: '_edge:signatureHelp',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position) },
+            token,
+          })
+
+          const res = out?.data
+
+          if (!res?.items.length) {
+            return undefined
+          }
+
+          return {
+            activeSignature: res.selectedItemIndex,
+            activeParameter: res.argumentIndex,
+            signatures: res.items.map((item) => {
+              const prefix = item.prefixDisplayParts.map((p) => p.text).join('')
+              const sep = item.separatorDisplayParts.map((p) => p.text).join('')
+              const suffix = item.suffixDisplayParts.map((p) => p.text).join('')
+              const params = item.parameters.map((p) => p.displayParts.map((d) => d.text).join(''))
+              const label = `${prefix}${params.join(sep)}${suffix}`
+              const docs = formatDocsMarkdown(undefined, item.documentation, item.tags, false)
+
+              return {
+                label,
+                ...(docs && { documentation: { kind: 'markdown' as const, value: docs } }),
+                parameters: item.parameters.map((p, idx) => {
+                  const pDoc = partsToMarkdown(p.documentation).trim()
+
+                  return {
+                    label: params[idx],
+                    ...(pDoc && { documentation: { kind: 'markdown' as const, value: pDoc } }),
+                  }
+                }),
+              }
+            }),
+          }
+        },
+
+        async provideDocumentHighlights(document, position, token) {
+          if (document.languageId !== 'typescript') {
+            return undefined
+          }
+
+          const decoded = context.decodeEmbeddedDocumentUri(URI.parse(document.uri))
+
+          if (!decoded) {
+            return undefined
+          }
+
+          const out = await query<{ spans?: EdgeTsHighlightSpan[] }>({
+            command: '_edge:documentHighlight',
+            sourceUri: decoded[0],
+            tsText: document.getText(),
+            extra: { offset: document.offsetAt(position) },
+            token,
+          })
+
+          const spans = out?.data?.spans
+
+          if (!spans?.length) {
+            return undefined
+          }
+
+          return spans.map<DocumentHighlight>((s) => ({
+            range: {
+              start: document.positionAt(s.start),
+              end: document.positionAt(s.start + s.length),
+            },
+            kind: s.isWrite ? 3 : 2,
+          }))
         },
       }
     },

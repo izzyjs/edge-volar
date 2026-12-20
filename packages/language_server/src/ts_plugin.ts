@@ -1,17 +1,26 @@
 // TypeScript Server Plugin for Edge Volar Hybrid Mode.
-// Runs inside VS Code's own tsserver so .edge templates share the editor's already-warm ts.Program instead of
-// spawning a second TypeScript instance. Communicates with edge-volar-lsp through custom `_edge:*` protocol commands.
+// Runs inside VS Code's own tsserver and maintains a lightweight shadow ts.LanguageService per project that shares
+// tsserver's DocumentRegistry (reusing all parsed .ts/.d.ts ASTs in memory) and live unsaved .ts buffers without
+// ever mutating the user's ConfiguredProject. That guarantees zero leakage of Edge globals ($props, route, __e) or
+// virtual template files into real .ts files, while still sharing tsserver's warm AST cache and live edits.
 import fs from 'node:fs'
 import path from 'node:path'
+import { extractStateMembers, inspectStateSlot, type StateMember, type StateSlot } from './state_slot.ts'
 import type ts from 'typescript'
 
 type TS = typeof ts
 
+export type EdgeTsStateMember = StateMember
+
+export type EdgeTsStateSlot = StateSlot
+
 export interface EdgeTsBaseArgs {
   /** Virtual TS file name for the template (`<edgePath>.__edge__.ts`). */
   file: string
-  /** Compiled virtual TypeScript for the template. */
-  text: string
+  /** Monotonic template version; `text` may be omitted when unchanged since the last sync. */
+  version: number
+  /** Compiled virtual TypeScript for the template (sent on first sync, edits, or after `{ needText: true }`). */
+  text?: string
   /** Project root folder (containing tsconfig.json). */
   projectRoot: string
   /** Generated `.d.ts` files in `node_modules/.edge-lsp`. */
@@ -26,11 +35,32 @@ export interface EdgeTsPositionArgs extends EdgeTsBaseArgs {
 
 export interface EdgeTsCompletionArgs extends EdgeTsPositionArgs {
   triggerCharacter?: string
+  directivePrefixes?: string[]
+}
+
+export interface EdgeTsCompletionDetailsArgs extends EdgeTsPositionArgs {
+  name: string
+  source?: string
+  data?: ts.CompletionEntryData
 }
 
 export interface EdgeTsStateMembersArgs extends EdgeTsBaseArgs {
   want: 'all' | 'methods' | 'properties'
   skipHoisted?: boolean
+}
+
+export interface EdgeTsRenameArgs extends EdgeTsPositionArgs {
+  /** When true, only check whether rename is allowed and return the trigger span. */
+  prepareOnly?: boolean
+}
+
+export interface EdgeTsCloseArgs {
+  file: string
+  projectRoot?: string
+}
+
+export interface EdgeTsNeedText {
+  needText: true
 }
 
 export interface EdgeTsDiagnosticItem {
@@ -51,35 +81,28 @@ export interface EdgeTsHoverResult {
   tags: ts.JSDocTagInfo[]
 }
 
-export interface EdgeTsStateMember {
+export interface EdgeTsCompletionEntry {
   name: string
-  isMethod: boolean
-  detail: string
+  kind: string
+  sortText: string
+  insertText?: string
+  isSnippet?: boolean
+  hasAction?: boolean
+  source?: string
+  data?: ts.CompletionEntryData
+  replacementSpan?: { start: number; length: number }
 }
 
 export interface EdgeTsCompletionResult {
-  entries: {
-    name: string
-    kind: string
-    sortText: string
-    insertText?: string
-    isSnippet?: boolean
-    hasAction?: boolean
-    source?: string
-    replacementSpan?: { start: number; length: number }
-  }[]
-  /** State members when cursor is in a template expression or component-arg directive value. */
-  stateSlot?: {
-    want: 'all' | 'methods' | 'properties'
-    directivePrefix?: string
-    directiveKey?: string
-    quoted?: string
-    editSpan?: { start: number; length: number }
-    isDirectiveKey?: boolean
-    keySpan?: { start: number; length: number }
-    keyText?: string
-  }
+  entries: EdgeTsCompletionEntry[]
+  stateSlot?: EdgeTsStateSlot
   stateMembers?: EdgeTsStateMember[]
+}
+
+export interface EdgeTsCompletionDetailsResult {
+  displayParts: ts.SymbolDisplayPart[]
+  documentation: ts.SymbolDisplayPart[]
+  tags: ts.JSDocTagInfo[]
 }
 
 export interface EdgeTsDefinitionResult {
@@ -93,265 +116,153 @@ export interface EdgeTsDefinitionResult {
   }[]
 }
 
-export interface EdgeTsCloseArgs {
-  file: string
+export interface EdgeTsReferenceLocation {
+  fileName: string
+  start: number
+  length: number
+  isWriteAccess?: boolean
 }
 
-interface ProjectExtraState {
+export interface EdgeTsRenameResult {
+  canRename: boolean
+  triggerSpan?: { start: number; length: number }
+  displayName?: string
+  localizedErrorMessage?: string
+  locations?: EdgeTsReferenceLocation[]
+}
+
+export interface EdgeTsSignatureHelpResult {
+  selectedItemIndex: number
+  argumentIndex: number
+  argumentCount: number
+  items: {
+    prefixDisplayParts: ts.SymbolDisplayPart[]
+    suffixDisplayParts: ts.SymbolDisplayPart[]
+    separatorDisplayParts: ts.SymbolDisplayPart[]
+    documentation: ts.SymbolDisplayPart[]
+    tags: ts.JSDocTagInfo[]
+    parameters: {
+      name: string
+      displayParts: ts.SymbolDisplayPart[]
+      documentation: ts.SymbolDisplayPart[]
+      isOptional: boolean
+    }[]
+  }[]
+}
+
+export interface EdgeTsHighlightSpan {
+  start: number
+  length: number
+  isWrite: boolean
+}
+
+interface VirtualFile {
+  text: string
+  version: number
+  snapshot: ts.IScriptSnapshot
+}
+
+interface ParsedTsConfig {
+  configPath: string
+  mtimeMs: number
+  fileNames: string[]
+  options: ts.CompilerOptions
+}
+
+interface ShadowProject {
+  root: string
+  virtualFiles: Map<string, VirtualFile>
   extraDts: string[]
   dtsVersion: number
+  dtsSnapshots: Map<string, { version: number; snapshot: ts.IScriptSnapshot }>
+  parsedConfig?: ParsedTsConfig
+  ls: ts.LanguageService
 }
+
+const CAPABILITIES = [
+  'diagnostics',
+  'hover',
+  'completions',
+  'completionDetails',
+  'definition',
+  'references',
+  'rename',
+  'signatureHelp',
+  'documentHighlight',
+  'stateMembers',
+] as const
 
 const normalize = (p: string) => p.replaceAll('\\', '/')
 
-const shortType = (t: string) => t.replace(/import\("[^"]*"(?:, \{[^)]*\})?\)\./g, '')
-
-function nodeAt(ts: TS, sf: ts.SourceFile, pos: number) {
-  let found: ts.Node = sf
-
-  const visit = (n: ts.Node) => {
-    if (n.getFullStart() <= pos && pos <= n.end) {
-      found = n
-      ts.forEachChild(n, visit)
-    }
+function safeRealpath(p: string): string {
+  try {
+    return normalize(fs.realpathSync(p))
+  } catch {
+    return normalize(p)
   }
-
-  ts.forEachChild(sf, visit)
-
-  return found
 }
 
-function renderFunction(ts: TS, sf: ts.SourceFile) {
-  for (const s of sf.statements) {
-    if (ts.isFunctionDeclaration(s) && s.name?.text === '__render') {
-      return s
-    }
+function safeMtimeMs(p: string): number {
+  try {
+    return fs.statSync(p).mtimeMs
+  } catch {
+    return 0
   }
-
-  return undefined
 }
 
-function hoistedNames(ts: TS, fn: ts.FunctionDeclaration) {
-  const names = new Set<string>()
-
-  for (const s of fn.body?.statements ?? []) {
-    if (!ts.isVariableStatement(s)) {
-      continue
-    }
-
-    for (const d of s.declarationList.declarations) {
-      if (ts.isObjectBindingPattern(d.name)) {
-        for (const e of d.name.elements) {
-          if (ts.isIdentifier(e.name)) {
-            names.add(e.name.text)
-          }
-        }
-      }
-    }
-  }
-
-  return names
-}
-
-/** Extracts visible template state members from `__render(__state)` using the warm TypeScript checker. */
-export function extractStateMembers(
-  ts: TS,
-  program: ts.Program,
-  sf: ts.SourceFile,
-  skipHoisted: boolean,
-): EdgeTsStateMember[] {
-  const fn = renderFunction(ts, sf)
-  const param = fn?.parameters[0]
-
-  if (!fn?.body || !param) {
-    return []
-  }
-
-  const checker = program.getTypeChecker()
-  const state = checker.getTypeAtLocation(param)
-  const skip = skipHoisted ? hoistedNames(ts, fn) : new Set<string>()
-  const out: EdgeTsStateMember[] = []
-
-  for (const sym of checker.getPropertiesOfType(state)) {
-    const name = sym.getName()
-    const decl = sym.valueDeclaration ?? sym.declarations?.[0]
-
-    const isPrivateName = name.startsWith('_') || name.startsWith('#')
-
-    if (!decl || skip.has(name) || isPrivateName) {
-      continue
-    }
-
-    const flags = ts.getCombinedModifierFlags(decl)
-
-    if (flags & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) {
-      continue
-    }
-
-    if (decl.getSourceFile().fileName.includes('/node_modules/')) {
-      continue
-    }
-
-    const type = checker.getTypeOfSymbolAtLocation(sym, param)
-
-    const isMethod =
-      ts.isMethodDeclaration(decl) ||
-      ts.isMethodSignature(decl) ||
-      (type.getCallSignatures().length > 0 && !ts.isPropertyDeclaration(decl))
-
-    out.push({ name, isMethod, detail: shortType(checker.typeToString(type, param)) })
-  }
-
-  return out
-}
-
-function inspectCompletionSlot(ts: TS, sf: ts.SourceFile, offset: number): EdgeTsCompletionResult['stateSlot'] {
-  const fn = renderFunction(ts, sf)
-
-  if (!fn?.body || offset < fn.body.getStart(sf) || offset > fn.body.end) {
+function parseConfigFromDisk(ts: TS, configPath: string): ParsedTsConfig | undefined {
+  if (!fs.existsSync(configPath)) {
     return undefined
   }
 
-  let node = nodeAt(ts, sf, offset)
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    configPath,
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
+  )
 
-  // `'wire:model': |}`: missing value is zero-width before spaces, cursor lands on the object
-  if (ts.isObjectLiteralExpression(node)) {
-    const empty = node.properties.find((p) => {
-      const valueMissing = ts.isPropertyAssignment(p) && p.initializer.getFullWidth() === 0
-
-      return valueMissing && p.end <= offset && !sf.text.slice(p.end, offset).trim()
-    })
-
-    if (empty && ts.isPropertyAssignment(empty)) {
-      node = empty.initializer
-    }
+  if (!parsed) {
+    return undefined
   }
 
-  // `'wire:|'` as a component argument object key
-  const isKey = ts.isPropertyAssignment(node.parent) && node.parent.name === node
+  // Solution-style tsconfig (`files: []` + `references`): follow the first referenced config with real root files
+  if (!parsed.fileNames.length && parsed.projectReferences?.length) {
+    const dir = path.dirname(configPath)
 
-  if (ts.isStringLiteral(node) && isKey) {
-    return {
-      want: 'all',
-      isDirectiveKey: true,
-      keySpan: { start: node.getStart(sf) + 1, length: offset - (node.getStart(sf) + 1) },
-      keyText: node.text,
-    }
-  }
+    for (const ref of parsed.projectReferences) {
+      const refPath = path.resolve(dir, ref.path)
 
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    const p = node.parent
+      const childConfig =
+        fs.existsSync(refPath) && fs.statSync(refPath).isDirectory() ? path.join(refPath, 'tsconfig.json') : refPath
 
-    if (!p || !ts.isPropertyAssignment(p) || p.initializer !== node) {
-      return undefined
-    }
+      const child = parseConfigFromDisk(ts, childConfig)
 
-    const key = ts.isStringLiteral(p.name) || ts.isIdentifier(p.name) ? p.name.text : ''
-
-    return key ? { want: 'all', directiveKey: key } : undefined
-  }
-
-  if (ts.isIdentifier(node)) {
-    const p = node.parent
-
-    if (ts.isPropertyAssignment(p) && p.initializer === node) {
-      const key = ts.isStringLiteral(p.name) || ts.isIdentifier(p.name) ? p.name.text : ''
-
-      if (key) {
-        const start = node.text ? node.getStart(sf) : offset
-
-        return {
-          want: 'all',
-          directiveKey: key,
-          quoted: p.name.getText(sf)[0],
-          editSpan: { start, length: offset - start },
-        }
+      if (child?.fileNames.length) {
+        return child
       }
     }
-
-    if (ts.isPropertyAccessExpression(p) && p.name === node) {
-      return undefined
-    }
-
-    const isName =
-      (ts.isPropertyAssignment(p) || ts.isBindingElement(p) || ts.isVariableDeclaration(p) || ts.isParameter(p)) &&
-      p.name === node
-
-    if (isName || ts.isArrayBindingPattern(p) || ts.isObjectBindingPattern(p)) {
-      return undefined
-    }
-
-    return { want: 'all' }
   }
 
-  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === '__e') {
-    return { want: 'all' }
+  return {
+    configPath: normalize(configPath),
+    mtimeMs: safeMtimeMs(configPath),
+    fileNames: parsed.fileNames.map(normalize),
+    options: parsed.options,
   }
-
-  return undefined
 }
 
-const projectStates = new WeakMap<ts.server.Project, ProjectExtraState>()
-const registeredSessions = new WeakSet<ts.server.Session>()
-
-function syncExtraDts(
-  ts: TS,
+function matchConfigured(
   projectService: ts.server.ProjectService,
-  project: ts.server.Project,
-  { extraDts, dtsVersion }: Pick<EdgeTsBaseArgs, 'extraDts' | 'dtsVersion'>,
-) {
-  let state = projectStates.get(project)
-
-  if (!state) {
-    state = { extraDts: [], dtsVersion: 0 }
-    projectStates.set(project, state)
-  }
-
-  const normalized = extraDts.map(normalize)
-  const listChanged = normalized.length !== state.extraDts.length || normalized.some((f, i) => f !== state.extraDts[i])
-
-  if (!listChanged && dtsVersion === state.dtsVersion) {
-    return
-  }
-
-  state.extraDts = normalized
-  state.dtsVersion = dtsVersion
-
-  for (const file of normalized) {
-    if (!fs.existsSync(file)) {
-      continue
-    }
-
-    const normPath = ts.server.toNormalizedPath(file)
-    const info = projectService.getOrCreateScriptInfoForNormalizedPath(normPath, false)
-
-    if (!info) {
-      continue
-    }
-
-    info.reloadFromFile()
-
-    if (!project.isRoot(info)) {
-      project.addRoot(info)
-    }
-  }
-
-  project.updateGraph()
-}
-
-function findConfiguredProject(ts: TS, projectService: ts.server.ProjectService, root: string) {
-  const normConfig = ts.server.toNormalizedPath(normalize(path.join(root, 'tsconfig.json')))
-  const exact = projectService.configuredProjects.get(normConfig)
-
-  if (exact) {
-    return exact
-  }
-
-  // Case-insensitive match on macOS/Windows or nested project root
-  const lowerConfig = normConfig.toLowerCase()
+  configPath: string,
+): ts.server.ConfiguredProject | undefined {
+  const norm = normalize(configPath)
+  const lower = norm.toLowerCase()
+  const realLower = safeRealpath(configPath).toLowerCase()
 
   for (const [key, proj] of projectService.configuredProjects) {
-    if (key.toLowerCase() === lowerConfig) {
+    const keyLower = normalize(key).toLowerCase()
+
+    if (keyLower === lower || keyLower === realLower) {
       return proj
     }
   }
@@ -359,50 +270,387 @@ function findConfiguredProject(ts: TS, projectService: ts.server.ProjectService,
   return undefined
 }
 
-function syncVirtualFile(ts: TS, projectService: ts.server.ProjectService, args: EdgeTsBaseArgs) {
-  const file = normalize(args.file)
-  const root = normalize(args.projectRoot)
-  const normFile = ts.server.toNormalizedPath(file)
+function findConfiguredProject(
+  ts: TS,
+  projectService: ts.server.ProjectService,
+  root: string,
+): ts.server.ConfiguredProject | undefined {
+  const configPath = path.join(root, 'tsconfig.json')
+  const direct = matchConfigured(projectService, configPath)
 
-  let project: ts.server.Project | undefined = findConfiguredProject(ts, projectService, root)
-
-  // If no .ts file in this project has been opened yet, open a tiny external/configured project via any existing
-  // root file or openClientFile so tsserver creates the ConfiguredProject for tsconfig.json.
-  if (!project) {
-    projectService.openClientFile(file, args.text, ts.ScriptKind.TS, root)
-    project = findConfiguredProject(ts, projectService, root) ?? projectService.getDefaultProjectForFile(normFile, true)
-  }
-
-  if (!project) {
+  if (!direct) {
     return undefined
   }
 
-  let info = projectService.getScriptInfo(file)
+  // Solution-style tsconfig (`files: []` + `references`): prefer a referenced child project with actual source files
+  if (!direct.getScriptFileNames().length) {
+    const refs = direct.getLanguageService(false).getProgram()?.getResolvedProjectReferences() ?? []
 
-  if (!info || !info.isScriptOpen()) {
-    info = projectService.getOrCreateScriptInfoForNormalizedPath(normFile, true, args.text, ts.ScriptKind.TS)
-  } else {
-    const snap = info.getSnapshot()
-    const current = snap.getText(0, snap.getLength())
+    for (const ref of refs) {
+      if (!ref) {
+        continue
+      }
 
-    if (current !== args.text) {
-      info.editContent(0, snap.getLength(), args.text)
+      const child = matchConfigured(projectService, ref.sourceFile.fileName)
+
+      if (child?.getScriptFileNames().length) {
+        return child
+      }
+    }
+
+    // Fallback to parsing references on disk if child projects are already loaded
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+      configPath,
+      {},
+      { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
+    )
+
+    for (const ref of parsed?.projectReferences ?? []) {
+      const refPath = path.resolve(root, ref.path)
+
+      const childPath =
+        fs.existsSync(refPath) && fs.statSync(refPath).isDirectory() ? path.join(refPath, 'tsconfig.json') : refPath
+
+      const child = matchConfigured(projectService, childPath)
+
+      if (child?.getScriptFileNames().length) {
+        return child
+      }
     }
   }
 
-  if (!info) {
-    return undefined
-  }
-
-  if (!project.isRoot(info)) {
-    project.addRoot(info)
-  }
-
-  syncExtraDts(ts, projectService, project, args)
-  project.updateGraph()
-
-  return { file, project, ls: project.getLanguageService() }
+  return direct
 }
+
+function createShadowProject(
+  ts: TS,
+  projectService: ts.server.ProjectService,
+  registry: ts.DocumentRegistry,
+  root: string,
+): ShadowProject {
+  const state = {
+    root,
+    virtualFiles: new Map<string, VirtualFile>(),
+    extraDts: [] as string[],
+    dtsVersion: 0,
+    dtsSnapshots: new Map<string, { version: number; snapshot: ts.IScriptSnapshot }>(),
+    parsedConfig: undefined as ParsedTsConfig | undefined,
+  }
+
+  const activeConfig = (): ts.server.ConfiguredProject | undefined => findConfiguredProject(ts, projectService, root)
+
+  const diskConfig = (): ParsedTsConfig | undefined => {
+    const configPath = path.join(root, 'tsconfig.json')
+    const mtimeMs = safeMtimeMs(configPath)
+
+    if (!state.parsedConfig || state.parsedConfig.mtimeMs !== mtimeMs) {
+      state.parsedConfig = parseConfigFromDisk(ts, configPath)
+    }
+
+    return state.parsedConfig
+  }
+
+  const host: ts.LanguageServiceHost = {
+    getCompilationSettings: () => {
+      const configured = activeConfig()
+
+      if (configured) {
+        return configured.getCompilationSettings()
+      }
+
+      return (
+        diskConfig()?.options ?? {
+          target: ts.ScriptTarget.ESNext,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          strict: true,
+          skipLibCheck: true,
+        }
+      )
+    },
+
+    getScriptFileNames: () => {
+      const configured = activeConfig()
+      const base = configured ? configured.getScriptFileNames() : (diskConfig()?.fileNames ?? [])
+      const seen = new Set(base.map(normalize))
+      const out = [...base]
+
+      for (const file of state.extraDts) {
+        if (!seen.has(file) && state.dtsSnapshots.has(file)) {
+          seen.add(file)
+          out.push(file)
+        }
+      }
+
+      for (const file of state.virtualFiles.keys()) {
+        if (!seen.has(file)) {
+          seen.add(file)
+          out.push(file)
+        }
+      }
+
+      return out
+    },
+
+    getScriptVersion: (fileName) => {
+      const norm = normalize(fileName)
+      const virtual = state.virtualFiles.get(norm)
+
+      if (virtual) {
+        return String(virtual.version)
+      }
+
+      const dts = state.dtsSnapshots.get(norm)
+
+      if (dts) {
+        return String(dts.version)
+      }
+
+      // Live version from tsserver (reflects unsaved edits in open .ts files immediately!)
+      const scriptInfo = projectService.getScriptInfo(norm)
+
+      if (scriptInfo) {
+        return scriptInfo.getLatestVersion()
+      }
+
+      const configured = activeConfig()
+
+      if (configured) {
+        return configured.getScriptVersion(fileName)
+      }
+
+      return String(safeMtimeMs(fileName) || 1)
+    },
+
+    getScriptSnapshot: (fileName) => {
+      const norm = normalize(fileName)
+      const virtual = state.virtualFiles.get(norm)
+
+      if (virtual) {
+        return virtual.snapshot
+      }
+
+      const dts = state.dtsSnapshots.get(norm)
+
+      if (dts) {
+        return dts.snapshot
+      }
+
+      // Live snapshot from tsserver (reflects unsaved edits in open .ts files immediately!)
+      const scriptInfo = projectService.getScriptInfo(norm)
+
+      if (scriptInfo) {
+        return scriptInfo.getSnapshot()
+      }
+
+      const configured = activeConfig()
+
+      if (configured) {
+        const snap = configured.getScriptSnapshot(fileName)
+
+        if (snap) {
+          return snap
+        }
+      }
+
+      const content = ts.sys.readFile(fileName)
+
+      return content !== undefined ? ts.ScriptSnapshot.fromString(content) : undefined
+    },
+
+    getCurrentDirectory: () => root,
+    getDefaultLibFileName: (options) => ts.getDefaultLibFilePath(options),
+    fileExists: (fileName) => {
+      const norm = normalize(fileName)
+
+      return state.virtualFiles.has(norm) || state.dtsSnapshots.has(norm) || ts.sys.fileExists(fileName)
+    },
+    readFile: (fileName, encoding) => {
+      const norm = normalize(fileName)
+      const virtual = state.virtualFiles.get(norm)
+
+      if (virtual) {
+        return virtual.text
+      }
+
+      return ts.sys.readFile(fileName, encoding)
+    },
+    readDirectory: ts.sys.readDirectory,
+    directoryExists: ts.sys.directoryExists,
+    getDirectories: ts.sys.getDirectories,
+    realpath: ts.sys.realpath,
+    useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+  }
+
+  return Object.assign(state, { ls: ts.createLanguageService(host, registry) })
+}
+
+function syncExtraDts(ts: TS, shadow: ShadowProject, extraDts: string[], dtsVersion: number) {
+  const normalized = extraDts.map(normalize)
+
+  const listChanged =
+    normalized.length !== shadow.extraDts.length || normalized.some((f, i) => f !== shadow.extraDts[i])
+
+  if (!listChanged && dtsVersion === shadow.dtsVersion) {
+    return
+  }
+
+  shadow.extraDts = normalized
+  shadow.dtsVersion = dtsVersion
+
+  const nextSet = new Set(normalized)
+
+  // Drop removed .d.ts files cleanly (fixes M8)
+  for (const oldFile of shadow.dtsSnapshots.keys()) {
+    if (!nextSet.has(oldFile)) {
+      shadow.dtsSnapshots.delete(oldFile)
+    }
+  }
+
+  for (const file of normalized) {
+    const content = ts.sys.readFile(file)
+
+    if (content === undefined) {
+      shadow.dtsSnapshots.delete(file)
+      continue
+    }
+
+    const prev = shadow.dtsSnapshots.get(file)
+    const prevText = prev?.snapshot.getText(0, prev.snapshot.getLength())
+
+    if (!prev || prevText !== content) {
+      shadow.dtsSnapshots.set(file, {
+        version: (prev?.version ?? 0) + 1,
+        snapshot: ts.ScriptSnapshot.fromString(content),
+      })
+    }
+  }
+}
+
+/**
+ * Wraps `projectService.documentRegistry` so files already tracked by tsserver (every `.ts` and `node_modules/*.d.ts`
+ * in the user's project) share tsserver's parsed SourceFile ASTs in memory, while virtual `.edge.__edge__.ts` files
+ * and `extraDts` stay in an isolated local registry so tsserver's `_ProjectService.setDocument` assertion never fires.
+ */
+function createShadowDocumentRegistry(
+  ts: TS,
+  projectService: ts.server.ProjectService,
+  sharedRegistry: ts.DocumentRegistry | undefined,
+): ts.DocumentRegistry {
+  const local = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames)
+
+  if (!sharedRegistry) {
+    return local
+  }
+
+  const ownedByShared = new Map<string, boolean>()
+  const slotKey = (pathKey: ts.Path, key: ts.DocumentRegistryBucketKey) => `${pathKey}\0${key}`
+
+  const useShared = (fileName: string) => Boolean(projectService.getScriptInfo(normalize(fileName)))
+
+  const toSettings = (settingsOrHost: ts.CompilerOptions | ts.MinimalResolutionCacheHost): ts.CompilerOptions =>
+    typeof (settingsOrHost as ts.MinimalResolutionCacheHost).getCompilationSettings === 'function'
+      ? (settingsOrHost as ts.MinimalResolutionCacheHost).getCompilationSettings()
+      : (settingsOrHost as ts.CompilerOptions)
+
+  const registry: ts.DocumentRegistry = {
+    acquireDocument(...args) {
+      const [fileName, settingsOrHost, snapshot, version, scriptKind, opts] = args
+      const key = registry.getKeyForCompilationSettings(toSettings(settingsOrHost))
+
+      return registry.acquireDocumentWithKey(
+        fileName,
+        fileName as ts.Path,
+        settingsOrHost,
+        key,
+        snapshot,
+        version,
+        scriptKind,
+        opts,
+      )
+    },
+    acquireDocumentWithKey(...args) {
+      const [fileName, pathKey, , key] = args
+      const shared = useShared(fileName)
+      ownedByShared.set(slotKey(pathKey, key), shared)
+      const target = shared ? sharedRegistry : local
+
+      return target.acquireDocumentWithKey(...args)
+    },
+    updateDocument(...args) {
+      const [fileName, settingsOrHost, snapshot, version, scriptKind, opts] = args
+      const key = registry.getKeyForCompilationSettings(toSettings(settingsOrHost))
+
+      return registry.updateDocumentWithKey(
+        fileName,
+        fileName as ts.Path,
+        settingsOrHost,
+        key,
+        snapshot,
+        version,
+        scriptKind,
+        opts,
+      )
+    },
+    updateDocumentWithKey(...args) {
+      const [fileName, pathKey, , key] = args
+      const sKey = slotKey(pathKey, key)
+      const wasShared = ownedByShared.get(sKey) ?? false
+      const target = wasShared && useShared(fileName) ? sharedRegistry : local
+
+      if (target === local && wasShared) {
+        ownedByShared.set(sKey, false)
+      }
+
+      return target.updateDocumentWithKey(...args)
+    },
+    getKeyForCompilationSettings(settings) {
+      return sharedRegistry.getKeyForCompilationSettings(settings)
+    },
+    releaseDocument(
+      fileName: string,
+      compilationSettings: ts.CompilerOptions,
+      scriptKind?: ts.ScriptKind,
+      impliedNodeFormat?: ts.ResolutionMode,
+    ) {
+      const key = registry.getKeyForCompilationSettings(compilationSettings)
+
+      if (impliedNodeFormat !== undefined && scriptKind !== undefined) {
+        registry.releaseDocumentWithKey(fileName as ts.Path, key, scriptKind, impliedNodeFormat)
+      } else {
+        registry.releaseDocumentWithKey(fileName as ts.Path, key, scriptKind)
+      }
+    },
+    releaseDocumentWithKey(
+      pathKey: ts.Path,
+      key: ts.DocumentRegistryBucketKey,
+      scriptKind?: ts.ScriptKind,
+      impliedNodeFormat?: ts.ResolutionMode,
+    ) {
+      const sKey = slotKey(pathKey, key)
+      const wasShared = ownedByShared.get(sKey) ?? false
+      ownedByShared.delete(sKey)
+      const target = wasShared ? sharedRegistry : local
+
+      try {
+        if (impliedNodeFormat !== undefined && scriptKind !== undefined) {
+          target.releaseDocumentWithKey(pathKey, key, scriptKind, impliedNodeFormat)
+        } else {
+          target.releaseDocumentWithKey(pathKey, key, scriptKind)
+        }
+      } catch {
+        // ignore if tsserver already released the ScriptInfo
+      }
+    },
+    reportStats() {
+      return local.reportStats()
+    },
+  }
+
+  return registry
+}
+
+const registeredSessions = new WeakSet<ts.server.Session>()
 
 /** Creates the TypeScript Server Plugin module (`export = init`). */
 export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.PluginModule {
@@ -416,25 +664,67 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
       if (session && typeof session.addProtocolHandler === 'function' && !registeredSessions.has(session)) {
         registeredSessions.add(session)
 
+        // Share tsserver's own DocumentRegistry for tracked project files, keeping virtual files isolated
+        const serviceRegistry = (projectService as { documentRegistry?: ts.DocumentRegistry }).documentRegistry
+        const registry = createShadowDocumentRegistry(ts, projectService, serviceRegistry)
+        const shadows = new Map<string, ShadowProject>()
+
+        const getShadow = (projectRoot: string): ShadowProject => {
+          const root = normalize(projectRoot)
+          let shadow = shadows.get(root)
+
+          if (!shadow) {
+            shadow = createShadowProject(ts, projectService, registry, root)
+            shadows.set(root, shadow)
+          }
+
+          return shadow
+        }
+
+        const syncRequest = (args: EdgeTsBaseArgs): { file: string; shadow: ShadowProject } | EdgeTsNeedText => {
+          const file = normalize(args.file)
+          const shadow = getShadow(args.projectRoot)
+          const existing = shadow.virtualFiles.get(file)
+
+          if (args.text === undefined) {
+            if (!existing || existing.version !== args.version) {
+              return { needText: true }
+            }
+          } else if (!existing || existing.text !== args.text) {
+            shadow.virtualFiles.set(file, {
+              text: args.text,
+              version: args.version,
+              snapshot: ts.ScriptSnapshot.fromString(args.text),
+            })
+          } else if (existing.version !== args.version) {
+            existing.version = args.version
+          }
+
+          syncExtraDts(ts, shadow, args.extraDts, args.dtsVersion)
+
+          return { file, shadow }
+        }
+
         const reply = (response: unknown): ts.server.HandlerResponse => ({
           response: response as {},
           responseRequired: true,
         })
 
-        session.addProtocolHandler('_edge:ping', () => reply({ ok: true, tsVersion: ts.version }))
+        session.addProtocolHandler('_edge:ping', () =>
+          reply({ ok: true, tsVersion: ts.version, capabilities: CAPABILITIES }),
+        )
 
         session.addProtocolHandler('_edge:diagnostics', (request) => {
-          const args = request.arguments as EdgeTsBaseArgs
-          const synced = syncVirtualFile(ts, projectService, args)
+          const synced = syncRequest(request.arguments as EdgeTsBaseArgs)
 
-          if (!synced) {
-            return reply({ items: [] })
+          if ('needText' in synced) {
+            return reply(synced)
           }
 
           const raw = [
-            ...synced.ls.getSyntacticDiagnostics(synced.file),
-            ...synced.ls.getSemanticDiagnostics(synced.file),
-            ...synced.ls.getSuggestionDiagnostics(synced.file),
+            ...synced.shadow.ls.getSyntacticDiagnostics(synced.file),
+            ...synced.shadow.ls.getSemanticDiagnostics(synced.file),
+            ...synced.shadow.ls.getSuggestionDiagnostics(synced.file),
           ]
 
           const items: EdgeTsDiagnosticItem[] = []
@@ -460,13 +750,13 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
 
         session.addProtocolHandler('_edge:hover', (request) => {
           const args = request.arguments as EdgeTsPositionArgs
-          const synced = syncVirtualFile(ts, projectService, args)
+          const synced = syncRequest(args)
 
-          if (!synced) {
-            return reply(null)
+          if ('needText' in synced) {
+            return reply(synced)
           }
 
-          const quick = synced.ls.getQuickInfoAtPosition(synced.file, args.offset)
+          const quick = synced.shadow.ls.getQuickInfoAtPosition(synced.file, args.offset)
 
           if (!quick) {
             return reply(null)
@@ -485,19 +775,19 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
 
         session.addProtocolHandler('_edge:completions', (request) => {
           const args = request.arguments as EdgeTsCompletionArgs
-          const synced = syncVirtualFile(ts, projectService, args)
+          const synced = syncRequest(args)
 
-          if (!synced) {
-            return reply({ entries: [] })
+          if ('needText' in synced) {
+            return reply(synced)
           }
 
-          const completions = synced.ls.getCompletionsAtPosition(synced.file, args.offset, {
+          const completions = synced.shadow.ls.getCompletionsAtPosition(synced.file, args.offset, {
             triggerCharacter: args.triggerCharacter as ts.CompletionsTriggerCharacter | undefined,
             includeCompletionsForModuleExports: false,
             includeCompletionsWithInsertText: true,
           })
 
-          const entries = (completions?.entries ?? []).map((e) => ({
+          const entries: EdgeTsCompletionEntry[] = (completions?.entries ?? []).map((e) => ({
             name: e.name,
             kind: e.kind,
             sortText: e.sortText,
@@ -505,13 +795,13 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
             ...(e.isSnippet && { isSnippet: true }),
             ...(e.hasAction && { hasAction: true }),
             ...(e.source && { source: e.source }),
+            ...(e.data && { data: e.data }),
             ...(e.replacementSpan && { replacementSpan: e.replacementSpan }),
           }))
 
-          const program = synced.ls.getProgram()
+          const program = synced.shadow.ls.getProgram()
           const sf = program?.getSourceFile(synced.file)
-          const stateSlot = sf ? inspectCompletionSlot(ts, sf, args.offset) : undefined
-
+          const stateSlot = sf ? inspectStateSlot(ts, sf, args.offset, args.directivePrefixes ?? []) : undefined
           const needsMembers = Boolean(stateSlot && !stateSlot.isDirectiveKey)
 
           const stateMembers =
@@ -526,15 +816,46 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           return reply(result)
         })
 
-        session.addProtocolHandler('_edge:stateMembers', (request) => {
-          const args = request.arguments as EdgeTsStateMembersArgs
-          const synced = syncVirtualFile(ts, projectService, args)
+        session.addProtocolHandler('_edge:completionDetails', (request) => {
+          const args = request.arguments as EdgeTsCompletionDetailsArgs
+          const synced = syncRequest(args)
 
-          if (!synced) {
-            return reply({ members: [] })
+          if ('needText' in synced) {
+            return reply(synced)
           }
 
-          const program = synced.ls.getProgram()
+          const details = synced.shadow.ls.getCompletionEntryDetails(
+            synced.file,
+            args.offset,
+            args.name,
+            undefined,
+            args.source,
+            undefined,
+            args.data,
+          )
+
+          if (!details) {
+            return reply(null)
+          }
+
+          const result: EdgeTsCompletionDetailsResult = {
+            displayParts: details.displayParts ?? [],
+            documentation: details.documentation ?? [],
+            tags: details.tags ?? [],
+          }
+
+          return reply(result)
+        })
+
+        session.addProtocolHandler('_edge:stateMembers', (request) => {
+          const args = request.arguments as EdgeTsStateMembersArgs
+          const synced = syncRequest(args)
+
+          if ('needText' in synced) {
+            return reply(synced)
+          }
+
+          const program = synced.shadow.ls.getProgram()
           const sf = program?.getSourceFile(synced.file)
           const members = program && sf ? extractStateMembers(ts, program, sf, !!args.skipHoisted) : []
 
@@ -543,13 +864,13 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
 
         session.addProtocolHandler('_edge:definition', (request) => {
           const args = request.arguments as EdgeTsPositionArgs
-          const synced = syncVirtualFile(ts, projectService, args)
+          const synced = syncRequest(args)
 
-          if (!synced) {
-            return reply(null)
+          if ('needText' in synced) {
+            return reply(synced)
           }
 
-          const found = synced.ls.getDefinitionAndBoundSpan(synced.file, args.offset)
+          const found = synced.shadow.ls.getDefinitionAndBoundSpan(synced.file, args.offset)
 
           if (!found?.definitions?.length) {
             return reply(null)
@@ -568,20 +889,168 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           return reply(result)
         })
 
+        session.addProtocolHandler('_edge:references', (request) => {
+          const args = request.arguments as EdgeTsPositionArgs
+          const synced = syncRequest(args)
+
+          if ('needText' in synced) {
+            return reply(synced)
+          }
+
+          const refs = synced.shadow.ls.findReferences(synced.file, args.offset) ?? []
+          const locations: EdgeTsReferenceLocation[] = []
+
+          for (const group of refs) {
+            for (const ref of group.references) {
+              const normRef = normalize(ref.fileName)
+
+              if (synced.shadow.dtsSnapshots.has(normRef)) {
+                continue
+              }
+
+              locations.push({
+                fileName: path.resolve(ref.fileName),
+                start: ref.textSpan.start,
+                length: ref.textSpan.length,
+                isWriteAccess: ref.isWriteAccess,
+              })
+            }
+          }
+
+          return reply({ locations })
+        })
+
+        session.addProtocolHandler('_edge:rename', (request) => {
+          const args = request.arguments as EdgeTsRenameArgs
+          const synced = syncRequest(args)
+
+          if ('needText' in synced) {
+            return reply(synced)
+          }
+
+          const renameInfo = synced.shadow.ls.getRenameInfo(synced.file, args.offset, {
+            allowRenameOfImportPath: false,
+          })
+
+          if (!renameInfo.canRename) {
+            const denied: EdgeTsRenameResult = {
+              canRename: false,
+              localizedErrorMessage: renameInfo.localizedErrorMessage,
+            }
+
+            return reply(denied)
+          }
+
+          if (args.prepareOnly) {
+            const prepared: EdgeTsRenameResult = {
+              canRename: true,
+              triggerSpan: renameInfo.triggerSpan,
+              displayName: renameInfo.displayName,
+            }
+
+            return reply(prepared)
+          }
+
+          const locs = synced.shadow.ls.findRenameLocations(synced.file, args.offset, false, false, {}) ?? []
+          const locations: EdgeTsReferenceLocation[] = []
+
+          for (const loc of locs) {
+            const normLoc = normalize(loc.fileName)
+
+            if (synced.shadow.dtsSnapshots.has(normLoc)) {
+              continue
+            }
+
+            locations.push({
+              fileName: path.resolve(loc.fileName),
+              start: loc.textSpan.start,
+              length: loc.textSpan.length,
+            })
+          }
+
+          const result: EdgeTsRenameResult = {
+            canRename: true,
+            triggerSpan: renameInfo.triggerSpan,
+            displayName: renameInfo.displayName,
+            locations,
+          }
+
+          return reply(result)
+        })
+
+        session.addProtocolHandler('_edge:signatureHelp', (request) => {
+          const args = request.arguments as EdgeTsPositionArgs
+          const synced = syncRequest(args)
+
+          if ('needText' in synced) {
+            return reply(synced)
+          }
+
+          const help = synced.shadow.ls.getSignatureHelpItems(synced.file, args.offset, {})
+
+          if (!help) {
+            return reply(null)
+          }
+
+          const result: EdgeTsSignatureHelpResult = {
+            selectedItemIndex: help.selectedItemIndex,
+            argumentIndex: help.argumentIndex,
+            argumentCount: help.argumentCount,
+            items: help.items.map((item) => ({
+              prefixDisplayParts: item.prefixDisplayParts,
+              suffixDisplayParts: item.suffixDisplayParts,
+              separatorDisplayParts: item.separatorDisplayParts,
+              documentation: item.documentation,
+              tags: item.tags,
+              parameters: item.parameters.map((p) => ({
+                name: p.name,
+                displayParts: p.displayParts,
+                documentation: p.documentation,
+                isOptional: p.isOptional,
+              })),
+            })),
+          }
+
+          return reply(result)
+        })
+
+        session.addProtocolHandler('_edge:documentHighlight', (request) => {
+          const args = request.arguments as EdgeTsPositionArgs
+          const synced = syncRequest(args)
+
+          if ('needText' in synced) {
+            return reply(synced)
+          }
+
+          const groups = synced.shadow.ls.getDocumentHighlights(synced.file, args.offset, [synced.file]) ?? []
+          const spans: EdgeTsHighlightSpan[] = []
+
+          for (const g of groups) {
+            if (normalize(g.fileName) !== synced.file) {
+              continue
+            }
+
+            for (const s of g.highlightSpans) {
+              spans.push({
+                start: s.textSpan.start,
+                length: s.textSpan.length,
+                isWrite: s.kind === ts.HighlightSpanKind.writtenReference,
+              })
+            }
+          }
+
+          return reply({ spans })
+        })
+
         session.addProtocolHandler('_edge:close', (request) => {
           const args = request.arguments as EdgeTsCloseArgs
           const file = normalize(args.file)
-          const info = projectService.getScriptInfo(file)
 
-          if (info) {
-            for (const project of projectService.configuredProjects.values()) {
-              if (project.isRoot(info)) {
-                project.removeFile(info, false, true)
-              }
-            }
-
-            if (info.isScriptOpen()) {
-              projectService.closeClientFile(file)
+          if (args.projectRoot) {
+            shadows.get(normalize(args.projectRoot))?.virtualFiles.delete(file)
+          } else {
+            for (const shadow of shadows.values()) {
+              shadow.virtualFiles.delete(file)
             }
           }
 
@@ -589,6 +1058,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
         })
       }
 
+      // Return info.languageService untouched: zero mutation or pollution of the user's ConfiguredProject!
       return info.languageService
     },
   }
