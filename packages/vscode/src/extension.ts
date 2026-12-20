@@ -4,6 +4,7 @@ import { findProjectRoot, findTemplateLinks, viewRootsFor } from './ts_links.ts'
 
 let client: LanguageClient | undefined
 let bootPromise: Promise<boolean> | undefined
+let bootDoc: vscode.TextDocument | undefined
 
 type TsServerBody = Record<string, unknown> | null
 
@@ -42,9 +43,9 @@ async function pingTsPlugin(): Promise<boolean> {
 
 /**
  * Ensures VS Code's tsserver has loaded `edge-volar-ts-plugin` and registered `_edge:*` session handlers.
- * Opening an invisible untitled TypeScript document via `openTextDocument` (without showing an editor tab)
- * prompts VS Code's `typescript-language-features` BufferSyncSupport to boot tsserver when a `.edge` file is
- * opened before any `.ts` file — avoiding `updateOpen`, which VS Code's `tsserverRequest` allowlist blocks.
+ * Opening an empty, clean untitled TypeScript document via `openTextDocument` (no initial content, no visible
+ * editor tab, so it stays clean with zero save prompt) prompts VS Code's `typescript-language-features`
+ * BufferSyncSupport to boot tsserver when a `.edge` file is opened before any `.ts` file.
  */
 function ensureTsPluginLoaded(): Promise<boolean> {
   if (bootPromise) {
@@ -59,7 +60,9 @@ function ensureTsPluginLoaded(): Promise<boolean> {
     }
 
     try {
-      await vscode.workspace.openTextDocument({ language: 'typescript', content: 'export {}\n' })
+      if (!bootDoc || bootDoc.isClosed) {
+        bootDoc = await vscode.workspace.openTextDocument({ language: 'typescript' })
+      }
     } catch {
       bootPromise = undefined
 

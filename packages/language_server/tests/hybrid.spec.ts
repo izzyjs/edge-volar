@@ -217,6 +217,38 @@ test.group('language server (Hybrid Mode via real tsserver)', (group) => {
     assert.notInclude(starts, at(positionOf(src, '{{ count', 3)))
   })
 
+  test('rename and definition use live unsaved .ts buffer line/col instead of disk offsets (A1)', async ({
+    assert,
+  }) => {
+    const counterTs = path.join(root, 'app/counter.ts')
+    const diskText = fs.readFileSync(counterTs, 'utf8')
+    const baseLine = diskText.split('\n').findIndex((l) => l.includes('count = 0'))
+
+    // Open app/counter.ts with 4 unsaved blank lines added above `count = 0` (disk file stays untouched!)
+    const unsavedText = `\n\n\n\n${diskText}`
+    await tsServer.rawSend('updateOpen', {
+      openFiles: [{ file: counterTs, fileContent: unsavedText, scriptKindName: 'TS', projectRootPath: root }],
+    })
+
+    try {
+      const defs = await server.definitions(uri, positionOf(src, '{{ count', 5))
+      const defInCounter = defs.find((d) => /app\/counter\.ts$/.test(targetOf(d)))
+      assert.exists(defInCounter)
+      assert.equal((defInCounter?.targetSelectionRange ?? defInCounter?.range)?.start.line, baseLine + 4)
+
+      const ren = await server.rename(uri, positionOf(src, '{{ count', 5), 'clicks')
+      const tsKey = Object.keys(ren?.changes ?? {}).find((u) => u.endsWith('app/counter.ts'))
+      assert.exists(tsKey)
+      const edits = ren?.changes?.[tsKey ?? ''] ?? []
+      assert.isTrue(
+        edits.some((e) => e.range.start.line === baseLine + 4),
+        `expected edit on shifted line ${baseLine + 4}, got ${JSON.stringify(edits)}`,
+      )
+    } finally {
+      await tsServer.rawSend('updateOpen', { closedFiles: [counterTs] })
+    }
+  })
+
   test('hover, completion resolve, references, rename, highlight, and signatureHelp work in Hybrid Mode', async ({
     assert,
   }) => {

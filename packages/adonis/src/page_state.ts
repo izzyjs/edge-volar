@@ -61,6 +61,7 @@ export function pageScanner(root: string, outDir: string) {
       const typesDir = path.join(root, 'types') + path.sep
       const renderCallRe = /\.\s*render(?:Sync)?\s*\(/
       const livewireRenderRe = /\bthis\s*\.\s*view\s*\.\s*render(?:Sync)?\s*\(/g
+      const ambientRe = /\bdeclare\s+(?:module|global)\b|\/\/\/\s*<reference/
       const renderCandidates: string[] = []
       const ambientFiles: string[] = []
 
@@ -80,7 +81,7 @@ export function pageScanner(root: string, outDir: string) {
 
         if (file.startsWith(appDir) && renderCallRe.test(content.replace(livewireRenderRe, ''))) {
           renderCandidates.push(file)
-        } else if (content.includes('declare module')) {
+        } else if (ambientRe.test(content)) {
           ambientFiles.push(file)
         }
       }

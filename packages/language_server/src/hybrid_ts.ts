@@ -46,6 +46,7 @@ export interface HybridProjectInfo {
 
 interface HybridCompletionData {
   sourceUri: string
+  version: number
   offset: number
   name: string
   source?: string
@@ -287,7 +288,9 @@ function memberItems(
   return items
 }
 
-export const virtualTsPath = (edgeFsPath: string) => `${edgeFsPath.replaceAll('\\', '/')}.__edge__.ts`
+export const VIRTUAL_TS_SUFFIX = '.__edge__.ts'
+
+export const virtualTsPath = (edgeFsPath: string) => `${edgeFsPath.replaceAll('\\', '/')}${VIRTUAL_TS_SUFFIX}`
 
 const isNeedText = (res: unknown): res is EdgeTsNeedText => {
   if (!res || typeof res !== 'object') {
@@ -409,11 +412,28 @@ export function edgeHybridTsPlugin(
         if (norm === virtualFile) {
           return {
             uri: document.uri,
-            range: {
+            range: loc.range ?? {
               start: document.positionAt(loc.start),
               end: document.positionAt(loc.start + loc.length),
             },
           }
+        }
+
+        // Another open `.edge` template in the same Shadow LS: map to its embedded TS URI so Volar maps back to `.edge` (M1)
+        if (norm.endsWith(VIRTUAL_TS_SUFFIX)) {
+          if (!loc.range) {
+            return undefined
+          }
+
+          const edgePath = loc.fileName.slice(0, -VIRTUAL_TS_SUFFIX.length)
+          const embeddedUri = context.encodeEmbeddedDocumentUri(URI.file(edgePath), 'ts').toString()
+
+          return { uri: embeddedUri, range: loc.range }
+        }
+
+        // Prefer the plugin-computed range (reflects live unsaved TS buffers, fixing A1)
+        if (loc.range) {
+          return { uri: URI.file(loc.fileName).toString(), range: loc.range }
         }
 
         let targetText = ''
@@ -665,6 +685,7 @@ export function edgeHybridTsPlugin(
 
             const itemData: HybridCompletionData = {
               sourceUri: decoded[0].toString(),
+              version: out.args.version,
               offset,
               name: e.name,
               ...(e.source && { source: e.source }),
@@ -717,6 +738,12 @@ export function edgeHybridTsPlugin(
           }
 
           const tsText = tsCode.snapshot.getText(0, tsCode.snapshot.getLength())
+          const synced = syncedFiles.get(virtualTsPath(sourceUri.fsPath))
+
+          // Skip resolve if the template changed since completion was computed (B3)
+          if (synced && (synced.version !== data.version || synced.text !== tsText)) {
+            return item
+          }
 
           const out = await query<EdgeTsCompletionDetailsResult>({
             command: '_edge:completionDetails',
@@ -787,13 +814,44 @@ export function edgeHybridTsPlugin(
             const normDef = def.fileName.replaceAll('\\', '/')
 
             if (normDef === out.args.file) {
-              const start = document.positionAt(def.start)
-              const end = document.positionAt(def.start + def.length)
+              const range = def.range ?? {
+                start: document.positionAt(def.start),
+                end: document.positionAt(def.start + def.length),
+              }
+
               links.push({
                 originSelectionRange,
                 targetUri: document.uri,
-                targetRange: { start, end },
-                targetSelectionRange: { start, end },
+                targetRange: range,
+                targetSelectionRange: range,
+              })
+              continue
+            }
+
+            if (normDef.endsWith(VIRTUAL_TS_SUFFIX)) {
+              if (!def.range) {
+                continue
+              }
+
+              const edgePath = def.fileName.slice(0, -VIRTUAL_TS_SUFFIX.length)
+              const embeddedUri = context.encodeEmbeddedDocumentUri(URI.file(edgePath), 'ts').toString()
+
+              links.push({
+                originSelectionRange,
+                targetUri: embeddedUri,
+                targetRange: def.contextRange ?? def.range,
+                targetSelectionRange: def.range,
+              })
+              continue
+            }
+
+            // Prefer plugin-computed ranges (reflect live unsaved TS buffers, fixing A1)
+            if (def.range) {
+              links.push({
+                originSelectionRange,
+                targetUri: URI.file(def.fileName).toString(),
+                targetRange: def.contextRange ?? def.range,
+                targetSelectionRange: def.range,
               })
               continue
             }

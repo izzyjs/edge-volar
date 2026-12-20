@@ -105,14 +105,26 @@ export interface EdgeTsCompletionDetailsResult {
   tags: ts.JSDocTagInfo[]
 }
 
+export interface EdgeTsPosition {
+  line: number
+  character: number
+}
+
+export interface EdgeTsRange {
+  start: EdgeTsPosition
+  end: EdgeTsPosition
+}
+
 export interface EdgeTsDefinitionResult {
   textSpan: { start: number; length: number }
   definitions: {
     fileName: string
     start: number
     length: number
+    range?: EdgeTsRange
     contextStart?: number
     contextLength?: number
+    contextRange?: EdgeTsRange
   }[]
 }
 
@@ -120,6 +132,7 @@ export interface EdgeTsReferenceLocation {
   fileName: string
   start: number
   length: number
+  range?: EdgeTsRange
   isWriteAccess?: boolean
 }
 
@@ -176,6 +189,8 @@ interface ShadowProject {
   dtsVersion: number
   dtsSnapshots: Map<string, { version: number; snapshot: ts.IScriptSnapshot }>
   parsedConfig?: ParsedTsConfig
+  localVersion: number
+  beginRequest: () => void
   ls: ts.LanguageService
 }
 
@@ -325,7 +340,7 @@ function findConfiguredProject(
 function createShadowProject(
   ts: TS,
   projectService: ts.server.ProjectService,
-  registry: ts.DocumentRegistry,
+  serviceRegistry: ts.DocumentRegistry | undefined,
   root: string,
 ): ShadowProject {
   const state = {
@@ -335,9 +350,25 @@ function createShadowProject(
     dtsVersion: 0,
     dtsSnapshots: new Map<string, { version: number; snapshot: ts.IScriptSnapshot }>(),
     parsedConfig: undefined as ParsedTsConfig | undefined,
+    localVersion: 1,
   }
 
-  const activeConfig = (): ts.server.ConfiguredProject | undefined => findConfiguredProject(ts, projectService, root)
+  // Cached per request so 2,000-file getScriptVersion loops don't repeat configuredProjects/realpathSync lookups (M3)
+  let cachedConfigured: ts.server.ConfiguredProject | undefined
+  let hasCachedConfigured = false
+
+  const activeConfig = (): ts.server.ConfiguredProject | undefined => {
+    if (!hasCachedConfigured) {
+      cachedConfigured = findConfiguredProject(ts, projectService, root)
+      hasCachedConfigured = true
+    }
+
+    return cachedConfigured
+  }
+
+  const beginRequest = () => {
+    hasCachedConfigured = false
+  }
 
   const diskConfig = (): ParsedTsConfig | undefined => {
     const configPath = path.join(root, 'tsconfig.json')
@@ -345,12 +376,42 @@ function createShadowProject(
 
     if (!state.parsedConfig || state.parsedConfig.mtimeMs !== mtimeMs) {
       state.parsedConfig = parseConfigFromDisk(ts, configPath)
+      state.localVersion += 1
     }
 
     return state.parsedConfig
   }
 
+  const registry = createShadowDocumentRegistry(
+    ts,
+    projectService,
+    serviceRegistry,
+    (normFile) => state.virtualFiles.has(normFile) || state.dtsSnapshots.has(normFile),
+  )
+
   const host: ts.LanguageServiceHost = {
+    getProjectVersion: () => {
+      let openVersions = ''
+
+      for (const openPath of projectService.openFiles.keys()) {
+        const openInfo = projectService.getScriptInfoForPath(openPath)
+
+        if (openInfo) {
+          openVersions += `|${openPath}:${openInfo.getLatestVersion()}`
+        }
+      }
+
+      const configured = activeConfig()
+
+      if (configured) {
+        return `${state.localVersion}:${configured.getProjectVersion()}${openVersions}`
+      }
+
+      const cfg = diskConfig()
+
+      return `${state.localVersion}:disk:${cfg?.mtimeMs ?? 0}${openVersions}`
+    },
+
     getCompilationSettings: () => {
       const configured = activeConfig()
 
@@ -482,7 +543,25 @@ function createShadowProject(
     useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
   }
 
-  return Object.assign(state, { ls: ts.createLanguageService(host, registry) })
+  return Object.assign(state, { beginRequest, ls: ts.createLanguageService(host, registry) })
+}
+
+function spanToRange(
+  program: ts.Program | undefined,
+  fileName: string,
+  start: number,
+  length: number,
+): EdgeTsRange | undefined {
+  const sf = program?.getSourceFile(fileName) ?? program?.getSourceFile(normalize(fileName))
+
+  if (!sf) {
+    return undefined
+  }
+
+  return {
+    start: sf.getLineAndCharacterOfPosition(start),
+    end: sf.getLineAndCharacterOfPosition(start + length),
+  }
 }
 
 function syncExtraDts(ts: TS, shadow: ShadowProject, extraDts: string[], dtsVersion: number) {
@@ -497,6 +576,7 @@ function syncExtraDts(ts: TS, shadow: ShadowProject, extraDts: string[], dtsVers
 
   shadow.extraDts = normalized
   shadow.dtsVersion = dtsVersion
+  shadow.localVersion += 1
 
   const nextSet = new Set(normalized)
 
@@ -536,6 +616,7 @@ function createShadowDocumentRegistry(
   ts: TS,
   projectService: ts.server.ProjectService,
   sharedRegistry: ts.DocumentRegistry | undefined,
+  isShadowOwned: (normFile: string) => boolean,
 ): ts.DocumentRegistry {
   const local = ts.createDocumentRegistry(ts.sys.useCaseSensitiveFileNames)
 
@@ -546,7 +627,12 @@ function createShadowDocumentRegistry(
   const ownedByShared = new Map<string, boolean>()
   const slotKey = (pathKey: ts.Path, key: ts.DocumentRegistryBucketKey) => `${pathKey}\0${key}`
 
-  const useShared = (fileName: string) => Boolean(projectService.getScriptInfo(normalize(fileName)))
+  // Never route shadow-owned files (virtual __edge__.ts or extraDts) through sharedRegistry even if opened in editor
+  const useShared = (fileName: string) => {
+    const norm = normalize(fileName)
+
+    return !isShadowOwned(norm) && Boolean(projectService.getScriptInfo(norm))
+  }
 
   const toSettings = (settingsOrHost: ts.CompilerOptions | ts.MinimalResolutionCacheHost): ts.CompilerOptions =>
     typeof (settingsOrHost as ts.MinimalResolutionCacheHost).getCompilationSettings === 'function'
@@ -593,14 +679,27 @@ function createShadowDocumentRegistry(
       )
     },
     updateDocumentWithKey(...args) {
-      const [fileName, pathKey, , key] = args
+      const [fileName, pathKey, , key, , , scriptKind] = args
       const sKey = slotKey(pathKey, key)
       const wasShared = ownedByShared.get(sKey) ?? false
-      const target = wasShared && useShared(fileName) ? sharedRegistry : local
+      const shouldShare = useShared(fileName)
 
-      if (target === local && wasShared) {
-        ownedByShared.set(sKey, false)
+      if (shouldShare !== wasShared) {
+        const oldTarget = wasShared ? sharedRegistry : local
+
+        try {
+          oldTarget.releaseDocumentWithKey(pathKey, key, scriptKind)
+        } catch {
+          // ignore if tsserver already released the ScriptInfo
+        }
+
+        ownedByShared.set(sKey, shouldShare)
+        const newTarget = shouldShare ? sharedRegistry : local
+
+        return newTarget.acquireDocumentWithKey(...args)
       }
+
+      const target = shouldShare ? sharedRegistry : local
 
       return target.updateDocumentWithKey(...args)
     },
@@ -666,7 +765,6 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
 
         // Share tsserver's own DocumentRegistry for tracked project files, keeping virtual files isolated
         const serviceRegistry = (projectService as { documentRegistry?: ts.DocumentRegistry }).documentRegistry
-        const registry = createShadowDocumentRegistry(ts, projectService, serviceRegistry)
         const shadows = new Map<string, ShadowProject>()
 
         const getShadow = (projectRoot: string): ShadowProject => {
@@ -674,7 +772,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           let shadow = shadows.get(root)
 
           if (!shadow) {
-            shadow = createShadowProject(ts, projectService, registry, root)
+            shadow = createShadowProject(ts, projectService, serviceRegistry, root)
             shadows.set(root, shadow)
           }
 
@@ -684,6 +782,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
         const syncRequest = (args: EdgeTsBaseArgs): { file: string; shadow: ShadowProject } | EdgeTsNeedText => {
           const file = normalize(args.file)
           const shadow = getShadow(args.projectRoot)
+          shadow.beginRequest()
           const existing = shadow.virtualFiles.get(file)
 
           if (args.text === undefined) {
@@ -696,6 +795,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
               version: args.version,
               snapshot: ts.ScriptSnapshot.fromString(args.text),
             })
+            shadow.localVersion += 1
           } else if (existing.version !== args.version) {
             existing.version = args.version
           }
@@ -876,14 +976,26 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
             return reply(null)
           }
 
+          const program = synced.shadow.ls.getProgram()
+
           const result: EdgeTsDefinitionResult = {
             textSpan: found.textSpan,
-            definitions: found.definitions.map((d) => ({
-              fileName: path.resolve(d.fileName),
-              start: d.textSpan.start,
-              length: d.textSpan.length,
-              ...(d.contextSpan && { contextStart: d.contextSpan.start, contextLength: d.contextSpan.length }),
-            })),
+            definitions: found.definitions.map((d) => {
+              const range = spanToRange(program, d.fileName, d.textSpan.start, d.textSpan.length)
+
+              const contextRange = d.contextSpan
+                ? spanToRange(program, d.fileName, d.contextSpan.start, d.contextSpan.length)
+                : undefined
+
+              return {
+                fileName: path.resolve(d.fileName),
+                start: d.textSpan.start,
+                length: d.textSpan.length,
+                ...(range && { range }),
+                ...(d.contextSpan && { contextStart: d.contextSpan.start, contextLength: d.contextSpan.length }),
+                ...(contextRange && { contextRange }),
+              }
+            }),
           }
 
           return reply(result)
@@ -898,6 +1010,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           }
 
           const refs = synced.shadow.ls.findReferences(synced.file, args.offset) ?? []
+          const program = synced.shadow.ls.getProgram()
           const locations: EdgeTsReferenceLocation[] = []
 
           for (const group of refs) {
@@ -908,10 +1021,13 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
                 continue
               }
 
+              const range = spanToRange(program, ref.fileName, ref.textSpan.start, ref.textSpan.length)
+
               locations.push({
                 fileName: path.resolve(ref.fileName),
                 start: ref.textSpan.start,
                 length: ref.textSpan.length,
+                ...(range && { range }),
                 isWriteAccess: ref.isWriteAccess,
               })
             }
@@ -952,6 +1068,7 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           }
 
           const locs = synced.shadow.ls.findRenameLocations(synced.file, args.offset, false, false, {}) ?? []
+          const program = synced.shadow.ls.getProgram()
           const locations: EdgeTsReferenceLocation[] = []
 
           for (const loc of locs) {
@@ -961,10 +1078,13 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
               continue
             }
 
+            const range = spanToRange(program, loc.fileName, loc.textSpan.start, loc.textSpan.length)
+
             locations.push({
               fileName: path.resolve(loc.fileName),
               start: loc.textSpan.start,
               length: loc.textSpan.length,
+              ...(range && { range }),
             })
           }
 
@@ -1046,11 +1166,28 @@ export function createEdgeTsPlugin(modules: { typescript: TS }): ts.server.Plugi
           const args = request.arguments as EdgeTsCloseArgs
           const file = normalize(args.file)
 
+          const disposeIfEmpty = (rootKey: string, shadow: ShadowProject) => {
+            if (shadow.virtualFiles.delete(file)) {
+              shadow.localVersion += 1
+            }
+
+            // Release Shadow LS & DocumentRegistry refcounts when the last template in a project closes (M2)
+            if (shadow.virtualFiles.size === 0) {
+              shadow.ls.dispose()
+              shadows.delete(rootKey)
+            }
+          }
+
           if (args.projectRoot) {
-            shadows.get(normalize(args.projectRoot))?.virtualFiles.delete(file)
+            const rootKey = normalize(args.projectRoot)
+            const shadow = shadows.get(rootKey)
+
+            if (shadow) {
+              disposeIfEmpty(rootKey, shadow)
+            }
           } else {
-            for (const shadow of shadows.values()) {
-              shadow.virtualFiles.delete(file)
+            for (const [rootKey, shadow] of [...shadows.entries()]) {
+              disposeIfEmpty(rootKey, shadow)
             }
           }
 
