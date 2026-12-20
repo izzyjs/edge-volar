@@ -1,5 +1,16 @@
 # edge-volar
 
+## 0.5.0
+
+### Minor Changes
+
+- [#21](https://github.com/izzyjs/edge-volar/pull/21) [`e7ead37`](https://github.com/izzyjs/edge-volar/commit/e7ead374570dbaa151123c62ff834a97b7417ae7) Thanks [@lncitador](https://github.com/lncitador)! - Add rich hover documentation, HTML custom data providers, and performance optimizations:
+
+  - Add optional `componentDocs`, `htmlData`, `TagDefinition.description`/`references`, and `DirectiveSet.references` fields to the plug-in contract (`edge-volar`)
+  - Add hover documentation for built-in Edge tags, plug-in tags, component tags (`@ui.*`), component elements (`<x-ui.*>`), and HTML directives (`wire:*`) via `volar-service-html` custom data
+  - Scope HTML custom data per project in multi-root workspaces, deduplicate HTML directive completions, and skip hover inside Edge comments and HTML attribute strings
+  - Exclude unopened `.edge` templates from the TypeScript program and cache `extraDts`, `tagCache`, and HTML custom data lookups to speed up warm edits and startup
+
 ## 0.4.0
 
 ### Minor Changes

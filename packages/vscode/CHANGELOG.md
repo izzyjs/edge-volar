@@ -1,5 +1,24 @@
 # vscode-edge-volar
 
+## 0.5.0
+
+### Minor Changes
+
+- [#21](https://github.com/izzyjs/edge-volar/pull/21) [`e7ead37`](https://github.com/izzyjs/edge-volar/commit/e7ead374570dbaa151123c62ff834a97b7417ae7) Thanks [@lncitador](https://github.com/lncitador)! - Add rich hover documentation, HTML custom data providers, and performance optimizations:
+
+  - Add optional `componentDocs`, `htmlData`, `TagDefinition.description`/`references`, and `DirectiveSet.references` fields to the plug-in contract (`edge-volar`)
+  - Add hover documentation for built-in Edge tags, plug-in tags, component tags (`@ui.*`), component elements (`<x-ui.*>`), and HTML directives (`wire:*`) via `volar-service-html` custom data
+  - Scope HTML custom data per project in multi-root workspaces, deduplicate HTML directive completions, and skip hover inside Edge comments and HTML attribute strings
+  - Exclude unopened `.edge` templates from the TypeScript program and cache `extraDts`, `tagCache`, and HTML custom data lookups to speed up warm edits and startup
+
+- [#23](https://github.com/izzyjs/edge-volar/pull/23) [`db94b38`](https://github.com/izzyjs/edge-volar/commit/db94b3825437c00c05bdee4a82df968d2a9bacd1) Thanks [@lncitador](https://github.com/lncitador)! - Add Hybrid Mode (delegating TypeScript queries to VS Code's built-in `tsserver`) and optimize AdonisJS page scanning:
+
+  - Bundle `edge-volar-ts-plugin` as a TypeScript Server Plugin running an isolated Shadow `ts.LanguageService` per project with slim root files (`.d.ts`, `types/`, and ambient declarations only, pulling in component classes on demand) that shares `tsserver`'s `DocumentRegistry` and live unsaved `.ts` buffers with zero leakage of Edge globals or virtual files into real `.ts` files.
+  - Delegate diagnostics (including `@deprecated` tags), rich hover, completions with `resolveCompletionItem`, go-to-definition, references, prepare/rename across live buffers, signature help, and document highlights via cancellable `tsserver/request` RPC calls, with automatic fallback to Standalone Mode when unavailable.
+  - Boot `tsserver` cleanly when a `.edge` file opens before any `.ts` file using an empty untitled TypeScript document and verify the bridge via `_edge:ping`.
+  - Switch `.vsix` packaging to pure-JS `yauzl`/`yazl` + `@vscode/vsce` `createVSIX` for cross-platform builds.
+  - Pre-filter `pageScanner` root files in `edge-volar-adonis` to only controllers calling `view.render` (plus `.d.ts`/`types/`/`declare module`/`declare global`), cutting startup time and memory usage in large AdonisJS apps.
+
 ## 0.4.0
 
 ### Minor Changes
