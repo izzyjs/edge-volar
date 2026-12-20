@@ -64,13 +64,13 @@ export async function startServer(
   })
 
   if (onTsServerRequest) {
-    conn.onNotification('tsserver/request', async (payload: { id: number; command: string; args: unknown }) => {
+    conn.onRequest('tsserver/request', async (payload: { command: string; args: unknown }) => {
       try {
-        const result = await onTsServerRequest(payload.command, payload.args)
-        void conn.sendNotification('tsserver/response', { id: payload.id, result })
+        return await onTsServerRequest(payload.command, payload.args)
       } catch (error) {
         logs.push(`[test tsserver error] ${error instanceof Error ? error.message : String(error)}`)
-        void conn.sendNotification('tsserver/response', { id: payload.id, result: null })
+
+        return null
       }
     })
   }
@@ -117,30 +117,41 @@ export async function startServer(
     conn.sendNotification('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [{ text }] })
   }
 
+  const close = (uri: string) => {
+    conn.sendNotification('textDocument/didClose', { textDocument: { uri } })
+  }
+
   const saved = (files: string[]) =>
     conn.sendNotification('workspace/didChangeWatchedFiles', {
       changes: files.map((f) => ({ uri: pathToFileURL(f).href, type: 2 })),
     })
 
   const diagnostics = async (uri: string) => {
-    const report = await conn.sendRequest<{ items?: { range: { start: Position }; message: string }[] }>(
-      'textDocument/diagnostic',
-      { textDocument: { uri } },
-    )
+    const report = await conn.sendRequest<{
+      items?: { range: { start: Position }; message: string; code?: number | string; tags?: number[] }[]
+    }>('textDocument/diagnostic', { textDocument: { uri } })
 
     return report.items ?? []
   }
 
-  const completions = async (uri: string, position: Position) => {
-    const list = await conn.sendRequest<{ items: { label: string }[] } | { label: string }[] | null>(
-      'textDocument/completion',
-      { textDocument: { uri }, position },
-    )
+  const completionItems = async (uri: string, position: Position) => {
+    const list = await conn.sendRequest<
+      | { items: { label: string; detail?: string; documentation?: unknown; data?: unknown }[] }
+      | { label: string; detail?: string; documentation?: unknown; data?: unknown }[]
+      | null
+    >('textDocument/completion', { textDocument: { uri }, position })
 
-    const items = Array.isArray(list) ? list : (list?.items ?? [])
+    return Array.isArray(list) ? list : (list?.items ?? [])
+  }
+
+  const completions = async (uri: string, position: Position) => {
+    const items = await completionItems(uri, position)
 
     return items.map((i) => i.label)
   }
+
+  const resolveCompletion = (item: Record<string, unknown>) =>
+    conn.sendRequest<Record<string, unknown>>('completionItem/resolve', item)
 
   const hover = (uri: string, position: Position) =>
     conn.sendRequest<unknown>('textDocument/hover', { textDocument: { uri }, position })
@@ -154,6 +165,42 @@ export async function startServer(
     return [result].flat().filter((d): d is Located => !!d)
   }
 
+  const references = async (uri: string, position: Position) => {
+    const result = await conn.sendRequest<Located[] | null>('textDocument/references', {
+      textDocument: { uri },
+      position,
+      context: { includeDeclaration: true },
+    })
+
+    return result ?? []
+  }
+
+  const prepareRename = (uri: string, position: Position) =>
+    conn.sendRequest<{ start: Position; end: Position } | null>('textDocument/prepareRename', {
+      textDocument: { uri },
+      position,
+    })
+
+  const rename = (uri: string, position: Position, newName: string) =>
+    conn.sendRequest<{
+      changes?: Record<string, { range: { start: Position; end: Position }; newText: string }[]>
+    } | null>('textDocument/rename', { textDocument: { uri }, position, newName })
+
+  const signatureHelp = (uri: string, position: Position) =>
+    conn.sendRequest<{ signatures?: { label: string }[] } | null>('textDocument/signatureHelp', {
+      textDocument: { uri },
+      position,
+    })
+
+  const documentHighlight = async (uri: string, position: Position) => {
+    const result = await conn.sendRequest<{ range: { start: Position; end: Position }; kind?: number }[] | null>(
+      'textDocument/documentHighlight',
+      { textDocument: { uri }, position },
+    )
+
+    return result ?? []
+  }
+
   // shutdown, then exit, then wait for the process: killing it first leaves the exit write on a closed pipe
   const stop = async () => {
     await conn.sendRequest('shutdown')
@@ -165,7 +212,26 @@ export async function startServer(
     conn.dispose()
   }
 
-  return { logs, watchers, open, change, saved, diagnostics, completions, hover, definitions, stop }
+  return {
+    logs,
+    watchers,
+    open,
+    change,
+    close,
+    saved,
+    diagnostics,
+    completionItems,
+    completions,
+    resolveCompletion,
+    hover,
+    definitions,
+    references,
+    prepareRename,
+    rename,
+    signatureHelp,
+    documentHighlight,
+    stop,
+  }
 }
 
 export type Server = Awaited<ReturnType<typeof startServer>>
