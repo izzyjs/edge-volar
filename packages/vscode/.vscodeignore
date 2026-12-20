@@ -1,5 +1,6 @@
 **
 !dist/**
+dist/ts-plugin/**
 !syntaxes/**
 !snippets/**
 !language-configuration.json

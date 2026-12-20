@@ -2,7 +2,12 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { FileChangeType } from '@volar/language-server'
-import { createConnection, createServer, createTypeScriptProject } from '@volar/language-server/node.js'
+import {
+  createConnection,
+  createServer,
+  createSimpleProject,
+  createTypeScriptProject,
+} from '@volar/language-server/node.js'
 import {
   OUT_DIR,
   configPlugin,
@@ -26,9 +31,15 @@ import { edgeDiagnosticsPlugin } from './diagnostics.ts'
 import { edgeTagCompletionPlugin } from './edge_completions.ts'
 import { edgeHoverPlugin } from './hover.ts'
 import { createHtmlDataProviders } from './html_data.ts'
+import { edgeHybridTsPlugin, virtualTsPath, type TsServerRequester } from './hybrid_ts.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
-import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
-import type { CompletionItem } from '@volar/language-server'
+import type {
+  CancellationToken,
+  CompletionItem,
+  DidChangeWatchedFilesParams,
+  Language,
+  Range,
+} from '@volar/language-server'
 
 /** One per project (a folder with tsconfig.json): its plug-ins, template folders and component tags. */
 interface Project {
@@ -158,10 +169,50 @@ export function startServer() {
   const extraDtsCache = new Map<string, string[]>()
   /** listeners registered by volar-service-html to refresh custom HTML data when plug-ins reload */
   const htmlDataListeners = new Set<() => void>()
+  /** Hybrid Mode state: delegates TypeScript queries to the editor's tsserver via `tsserver/request`. */
+  let hybridMode = false
+  let dtsVersion = 1
 
   const notifyHtmlDataChanged = () => {
     for (const listener of htmlDataListeners) {
       listener()
+    }
+  }
+
+  const extraDtsFor = (root: string): string[] => {
+    const dir = path.join(root, OUT_DIR)
+    let extra = extraDtsCache.get(dir)
+
+    if (!extra) {
+      extra = fs.existsSync(dir)
+        ? fs
+            .readdirSync(dir)
+            .filter((f) => f.endsWith('.d.ts'))
+            .map((f) => path.join(dir, f).replaceAll('\\', '/'))
+        : []
+      extraDtsCache.set(dir, extra)
+    }
+
+    return extra
+  }
+
+  const tsserverRequest: TsServerRequester = async <T = unknown>(
+    command: string,
+    args: unknown,
+    token?: CancellationToken,
+  ): Promise<T | null> => {
+    if (token?.isCancellationRequested) {
+      return null
+    }
+
+    try {
+      const result = token
+        ? await connection.sendRequest<T | null>('tsserver/request', { command, args }, token)
+        : await connection.sendRequest<T | null>('tsserver/request', { command, args })
+
+      return result ?? null
+    } catch {
+      return null
     }
   }
 
@@ -285,6 +336,7 @@ export function startServer() {
     }
 
     extraDtsCache.clear()
+    dtsVersion += 1
 
     const changes = files.map((file) => ({
       uri: URI.file(file).toString(),
@@ -305,9 +357,21 @@ export function startServer() {
       workspaceRoot = URI.parse(folder).fsPath
     }
 
-    trusted = (params.initializationOptions as { trusted?: boolean } | undefined)?.trusted !== false
-    const ts = tsFor(workspaceRoot)
-    log(`[edge-lsp] TypeScript ${ts.version}`)
+    const initOptions = params.initializationOptions as
+      | { trusted?: boolean; hybridMode?: boolean; tsVersion?: string }
+      | undefined
+
+    trusted = initOptions?.trusted !== false
+    hybridMode = initOptions?.hybridMode === true
+    const ts = hybridMode ? ownTs : tsFor(workspaceRoot)
+
+    if (hybridMode) {
+      const ver = initOptions?.tsVersion ? ` ${initOptions.tsVersion}` : ''
+      log(`[edge-lsp] Hybrid Mode (delegating TypeScript${ver} to editor tsserver)`)
+    } else {
+      log(`[edge-lsp] TypeScript ${ts.version}`)
+    }
+
     const roots = findProjectRoots(workspaceRoot)
 
     if (!roots.length) {
@@ -333,144 +397,172 @@ export function startServer() {
       }
     }
 
-    return server.initialize(
-      params,
-      createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
-        // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
-        // become root files of the project, so the tsconfig needs no change.
-        // Also exclude unopened .edge templates from the TypeScript program: templates never import each other via TS
-        // (component Props already live in views.d.ts), so compiling 100+ closed templates only slows down startup and edits.
-        const base = projectHost.getScriptFileNames.bind(projectHost)
-        const dir = configFileName ? path.join(path.dirname(configFileName), OUT_DIR) : undefined
+    const project = hybridMode
+      ? createSimpleProject([edgeLanguagePlugin(getCtx)])
+      : createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
+          // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
+          // become root files of the project, so the tsconfig needs no change.
+          // Also exclude unopened .edge templates from the TypeScript program: templates never import each other via TS
+          // (component Props already live in views.d.ts), so compiling 100+ closed templates only slows down startup and edits.
+          const base = projectHost.getScriptFileNames.bind(projectHost)
+          const projectDir = configFileName ? path.dirname(configFileName) : undefined
 
-        projectHost.getScriptFileNames = () => {
-          const openEdges = new Set<string>()
+          projectHost.getScriptFileNames = () => {
+            const openEdges = new Set<string>()
 
-          for (const doc of server.documents.all()) {
-            const parsed = URI.parse(doc.uri)
+            for (const doc of server.documents.all()) {
+              const parsed = URI.parse(doc.uri)
 
-            if (parsed.path.endsWith('.edge')) {
-              openEdges.add(parsed.fsPath.replaceAll('\\', '/'))
+              if (parsed.path.endsWith('.edge')) {
+                openEdges.add(parsed.fsPath.replaceAll('\\', '/'))
+              }
             }
-          }
 
-          const names = base().filter((name) => !name.endsWith('.edge') || openEdges.has(name.replaceAll('\\', '/')))
+            const names = base().filter((name) => !name.endsWith('.edge') || openEdges.has(name.replaceAll('\\', '/')))
 
-          if (!dir) {
+            if (!projectDir) {
+              return names
+            }
+
+            const seen = new Set(names)
+
+            for (const file of extraDtsFor(projectDir)) {
+              if (!seen.has(file)) {
+                names.push(file)
+              }
+            }
+
             return names
           }
 
-          let extra = extraDtsCache.get(dir)
-
-          if (!extra) {
-            extra = fs.existsSync(dir)
-              ? fs
-                  .readdirSync(dir)
-                  .filter((f) => f.endsWith('.d.ts'))
-                  .map((f) => path.join(dir, f).replaceAll('\\', '/'))
-              : []
-            extraDtsCache.set(dir, extra)
+          return {
+            languagePlugins: [edgeLanguagePlugin(getCtx)],
+            setup: ({ language }) => {
+              // the server's projects are keyed by URI (createTypeScriptProject), whatever the context type says
+              languages.add(language as Language<URI>)
+            },
           }
+        })
 
-          const seen = new Set(names)
+    const tsServices = hybridMode
+      ? [
+          edgeHybridTsPlugin(tsserverRequest, (f) => {
+            const p = projectFor(f)
 
-          for (const file of extra) {
-            if (!seen.has(file)) {
-              names.push(file)
+            if (!p) {
+              return undefined
             }
-          }
 
-          return names
+            return {
+              root: p.root,
+              extraDts: extraDtsFor(p.root),
+              dtsVersion,
+              directives: getCtx(f).directives ?? [],
+            }
+          }),
+        ]
+      : createTsServices(ts)
+
+    return server.initialize(params, project, [
+      edgeTagCompletionPlugin((f) => {
+        const p = projectFor(f)
+
+        if (!p) {
+          return undefined
         }
+
+        const ctx = getCtx(f)
 
         return {
-          languagePlugins: [edgeLanguagePlugin(getCtx)],
-          setup: ({ language }) => {
-            // the server's projects are keyed by URI (createTypeScriptProject), whatever the context type says
-            languages.add(language as Language<URI>)
-          },
+          tags: ctx.tags ?? {},
+          componentTags: ctx.componentTags ?? {},
+          componentDocs: ctx.componentDocs ?? {},
+          viewNames: ctx.viewNames ?? new Set(),
+          elements: ctx.elements ?? [],
         }
       }),
-      [
-        edgeTagCompletionPlugin((f) => {
-          const p = projectFor(f)
+      ...tsServices,
+      createHtmlService({
+        getCustomData: (context) => {
+          const configFile = context.project.typescript?.configFileName
+          const matched = configFile ? projectFor(path.dirname(configFile)) : undefined
+          const targetProjects = matched ? [matched] : [...projects.values()]
 
-          if (!p) {
-            return undefined
-          }
+          return createHtmlDataProviders(() =>
+            targetProjects.map((p) => {
+              ensureTagCache(p)
 
-          const ctx = getCtx(f)
-
-          return {
-            tags: ctx.tags ?? {},
-            componentTags: ctx.componentTags ?? {},
-            componentDocs: ctx.componentDocs ?? {},
-            viewNames: ctx.viewNames ?? new Set(),
-            elements: ctx.elements ?? [],
-          }
-        }),
-        ...createTsServices(ts),
-        createHtmlService({
-          getCustomData: (context) => {
-            const configFile = context.project.typescript?.configFileName
-            const matched = configFile ? projectFor(path.dirname(configFile)) : undefined
-            const targetProjects = matched ? [matched] : [...projects.values()]
-
-            return createHtmlDataProviders(() =>
-              targetProjects.map((p) => {
-                ensureTagCache(p)
-
-                return {
-                  directives: p.plugins.flatMap((plugin) => plugin.directives ?? []),
-                  elements: p.plugins.flatMap((plugin) => plugin.elements ?? []),
-                  componentTags: p.tagCache.tags,
-                  componentDocs: Object.assign({}, ...p.plugins.map((plugin) => plugin.componentDocs ?? {})),
-                  htmlData: p.plugins.flatMap((plugin) => (plugin.htmlData ? [plugin.htmlData] : [])),
-                }
-              }),
-            )
-          },
-          onDidChangeCustomData: (listener) => {
-            htmlDataListeners.add(listener)
-
-            return { dispose: () => htmlDataListeners.delete(listener) }
-          },
-        }),
-        edgeHoverPlugin((f) => {
-          const p = projectFor(f)
-
-          if (!p) {
-            return undefined
-          }
-
-          const ctx = getCtx(f)
-
-          return {
-            tags: ctx.tags ?? {},
-            componentTags: ctx.componentTags ?? {},
-            componentDocs: ctx.componentDocs ?? {},
-          }
-        }),
-        edgeDiagnosticsPlugin(),
-        edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? []),
-        edgeNavigationPlugin((f) => {
-          const p = projectFor(f)
-
-          return (
-            p && {
-              views: p.views,
-              componentTags: p.tagCache.tags,
-              viewNames: p.tagCache.viewNames,
-              elements: getCtx(f).elements ?? [],
-            }
+              return {
+                directives: p.plugins.flatMap((plugin) => plugin.directives ?? []),
+                elements: p.plugins.flatMap((plugin) => plugin.elements ?? []),
+                componentTags: p.tagCache.tags,
+                componentDocs: Object.assign({}, ...p.plugins.map((plugin) => plugin.componentDocs ?? {})),
+                htmlData: p.plugins.flatMap((plugin) => (plugin.htmlData ? [plugin.htmlData] : [])),
+              }
+            }),
           )
-        }),
-      ],
-    )
+        },
+        onDidChangeCustomData: (listener) => {
+          htmlDataListeners.add(listener)
+
+          return { dispose: () => htmlDataListeners.delete(listener) }
+        },
+      }),
+      edgeHoverPlugin((f) => {
+        const p = projectFor(f)
+
+        if (!p) {
+          return undefined
+        }
+
+        const ctx = getCtx(f)
+
+        return {
+          tags: ctx.tags ?? {},
+          componentTags: ctx.componentTags ?? {},
+          componentDocs: ctx.componentDocs ?? {},
+        }
+      }),
+      edgeDiagnosticsPlugin(),
+      ...(hybridMode ? [] : [edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? [])]),
+      edgeNavigationPlugin((f) => {
+        const p = projectFor(f)
+
+        return (
+          p && {
+            views: p.views,
+            componentTags: p.tagCache.tags,
+            viewNames: p.tagCache.viewNames,
+            elements: getCtx(f).elements ?? [],
+          }
+        )
+      }),
+    ])
   })
 
   connection.onInitialized(() => {
     server.initialized()
+
+    if (hybridMode) {
+      // Verify the tsserver/request bridge after initialized (vscode-languageclient registers request handlers only after initialize)
+      void tsserverRequest<{ ok?: boolean; tsVersion?: string }>('_edge:ping', {}).then((ping) => {
+        if (ping?.ok) {
+          log(`[edge-lsp] Hybrid Mode bridge verified (tsserver ${ping.tsVersion ?? 'ready'})`)
+        } else {
+          log('[edge-lsp] Warning: Hybrid Mode tsserver/request bridge did not answer _edge:ping')
+        }
+      })
+
+      server.documents.onDidClose(({ document }) => {
+        const uri = URI.parse(document.uri)
+
+        if (uri.path.endsWith('.edge')) {
+          const p = projectFor(uri.fsPath)
+          void tsserverRequest('_edge:close', { file: virtualTsPath(uri.fsPath), projectRoot: p?.root })
+        }
+      })
+    }
+
     // Volar caches every file it reads; without these watchers an edited (and saved) component class keeps its old
     // text in the server, so types and go-to positions in the templates go stale
     server.fileWatcher.watchFiles(['**/*.{ts,tsx,mts,cts,js,mjs,cjs,json,edge}', '**/{pnpm-lock.yaml,yarn.lock}'])
@@ -493,12 +585,12 @@ export function startServer() {
         pending.delete(p.root)
 
         if (reload) {
-          void reloadProject(p)
+          void reloadProject(p).catch((err) => log(`[edge-lsp] reload error: ${String(err)}`))
         } else {
           reportWritten(sync(p.root, p.plugins))
           // what a plug-in watches (Livewire's components.json) can change a template's state type: compile the open
           // templates again, or they keep the context they were compiled with
-          recompileOpen(p)
+          void recompileOpen(p).catch((err) => log(`[edge-lsp] recompile error: ${String(err)}`))
         }
       }, 400)
 
@@ -551,7 +643,14 @@ export function startServer() {
   })
 
   /** A template's context comes from the plug-ins: compile the open ones again after they change. */
-  const recompileOpen = (p: Project) => {
+  const recompileOpen = async (p: Project) => {
+    const allLanguages = new Set<Language<URI>>(languages)
+    const services = await server.project.getExistingLanguageServices()
+
+    for (const ls of services) {
+      allLanguages.add(ls.context.language as Language<URI>)
+    }
+
     for (const document of server.documents.all()) {
       const uri = URI.parse(document.uri)
 
@@ -559,7 +658,7 @@ export function startServer() {
         continue
       }
 
-      for (const language of languages) {
+      for (const language of allLanguages) {
         language.scripts.set(uri, ownTs.ScriptSnapshot.fromString(document.getText()), 'edge')
       }
     }
@@ -575,7 +674,7 @@ export function startServer() {
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)
     notifyHtmlDataChanged()
-    recompileOpen(p)
+    await recompileOpen(p)
   }
 
   connection.onShutdown(server.shutdown)

@@ -57,11 +57,43 @@ export function pageScanner(root: string, outDir: string) {
   return {
     scan(): PageLocals {
       const { files, options } = config()
-      const current = t.createProgram(files, options, undefined, program)
+      const appDir = path.join(root, 'app') + path.sep
+      const typesDir = path.join(root, 'types') + path.sep
+      const renderCallRe = /\.\s*render(?:Sync)?\s*\(/
+      const livewireRenderRe = /\bthis\s*\.\s*view\s*\.\s*render(?:Sync)?\s*\(/g
+      const ambientRe = /\bdeclare\s+(?:module|global)\b|\/\/\/\s*<reference/
+      const renderCandidates: string[] = []
+      const ambientFiles: string[] = []
+
+      for (const file of files) {
+        if (file.endsWith('.d.ts') || file.startsWith(typesDir)) {
+          ambientFiles.push(file)
+          continue
+        }
+
+        let content = ''
+
+        try {
+          content = fs.readFileSync(file, 'utf8')
+        } catch {
+          continue
+        }
+
+        if (file.startsWith(appDir) && renderCallRe.test(content.replace(livewireRenderRe, ''))) {
+          renderCandidates.push(file)
+        } else if (ambientRe.test(content)) {
+          ambientFiles.push(file)
+        }
+      }
+
+      if (!renderCandidates.length) {
+        return new Map()
+      }
+
+      const current = t.createProgram([...renderCandidates, ...ambientFiles], options, undefined, program)
       program = current
       const checker = current.getTypeChecker()
       const pages: PageLocals = new Map()
-      const appDir = path.join(root, 'app') + path.sep
 
       const serialize = (type: ts.Type, at: ts.Node, depth: number): string => {
         if (type.flags & (t.TypeFlags.Any | t.TypeFlags.Unknown)) {
