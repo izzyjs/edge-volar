@@ -225,6 +225,10 @@ function declaredNames(code: string) {
 
 /** Free identifiers of the generated body (flat-scope approximation) -> first generated offset */
 function freeIdentifiers(code: string, extraDeclared: Set<string>) {
+  if (!code.trim()) {
+    return new Map<string, number>()
+  }
+
   const { sf, names } = declaredNames(code)
   const free = new Map<string, number>()
 
@@ -463,7 +467,8 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
 
   const bodyText = body.map((p) => p.text).join('')
   const headerText = header.map((h) => h.text).join('\n')
-  const free = freeIdentifiers(bodyText, new Set([...(ctx.globals ?? []), ...declaredNames(headerText).names]))
+  const headerNames = headerText.trim() ? declaredNames(headerText).names : []
+  const free = freeIdentifiers(bodyText, new Set([...(ctx.globals ?? []), ...headerNames]))
   const bodyStarts: number[] = []
   let acc = 0
 

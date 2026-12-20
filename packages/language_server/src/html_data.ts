@@ -139,21 +139,24 @@ export function createHtmlDataProviders(sources: () => HtmlDataSource[]): IHTMLD
     return { tags: [...tagsByName.values()], tagsByName, attrs: [...attrsByName.values()], attrsByName }
   }
 
+  let cached: ReturnType<typeof build> | undefined
+  const data = () => (cached ??= build())
+
   const provider: IHTMLDataProvider = {
     getId: () => 'edge-volar-plugins',
     isApplicable: (languageId) => languageId === 'html',
-    provideTags: () => build().tags,
+    provideTags: () => data().tags,
     provideAttributes: (tag) => {
-      const data = build()
-      const specific = data.tagsByName.get(tag.toLowerCase())?.attributes ?? []
+      const current = data()
+      const specific = current.tagsByName.get(tag.toLowerCase())?.attributes ?? []
 
-      return [...specific, ...data.attrs]
+      return [...specific, ...current.attrs]
     },
     provideValues: (tag, attribute): IValueData[] => {
-      const data = build()
-      const tagAttr = data.tagsByName.get(tag.toLowerCase())?.attributes.find((a) => a.name === attribute)
+      const current = data()
+      const tagAttr = current.tagsByName.get(tag.toLowerCase())?.attributes.find((a) => a.name === attribute)
 
-      return tagAttr?.values ?? data.attrsByName.get(attribute)?.values ?? []
+      return tagAttr?.values ?? current.attrsByName.get(attribute)?.values ?? []
     },
   }
 

@@ -134,8 +134,16 @@ export function startServer() {
   let trusted = true
   /** one Volar language per TypeScript project, to recompile open templates when the plug-ins change */
   const languages = new Set<Language<URI>>()
+  /** cached `.d.ts` files discovered in each project's `node_modules/.edge-lsp` (cleared on sync) */
+  const extraDtsCache = new Map<string, string[]>()
   /** listeners registered by volar-service-html to refresh custom HTML data when plug-ins reload */
   const htmlDataListeners = new Set<() => void>()
+
+  const notifyHtmlDataChanged = () => {
+    for (const listener of htmlDataListeners) {
+      listener()
+    }
+  }
 
   /** the deepest known project folder that contains the file (monorepos, nested apps) */
   const projectFor = (fileName: string) => {
@@ -159,8 +167,8 @@ export function startServer() {
       return {}
     }
 
-    // first folder wins on a clash, as in viewsDirs
-    if (Date.now() - p.tagCache.at > 2000) {
+    // first folder wins on a clash, as in viewsDirs; invalidated immediately by the file watcher on .edge create/delete
+    if (Date.now() - p.tagCache.at > 30_000) {
       p.tagCache = {
         at: Date.now(),
         tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)),
@@ -248,6 +256,12 @@ export function startServer() {
   }
 
   const reportWritten = (files: string[]) => {
+    if (!files.length) {
+      return
+    }
+
+    extraDtsCache.clear()
+
     const changes = files.map((file) => ({
       uri: URI.file(file).toString(),
       type: FileChangeType.Created as FileChangeType,
@@ -300,24 +314,49 @@ export function startServer() {
       createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
         // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
         // become root files of the project, so the tsconfig needs no change.
+        // Also exclude unopened .edge templates from the TypeScript program: templates never import each other via TS
+        // (component Props already live in views.d.ts), so compiling 100+ closed templates only slows down startup and edits.
         const base = projectHost.getScriptFileNames.bind(projectHost)
+        const dir = configFileName ? path.join(path.dirname(configFileName), OUT_DIR) : undefined
 
-        if (configFileName) {
-          const dir = path.join(path.dirname(configFileName), OUT_DIR)
-          projectHost.getScriptFileNames = () => {
-            const names = base()
+        projectHost.getScriptFileNames = () => {
+          const openEdges = new Set<string>()
 
-            if (!fs.existsSync(dir)) {
-              return names
+          for (const doc of server.documents.all()) {
+            const parsed = URI.parse(doc.uri)
+
+            if (parsed.path.endsWith('.edge')) {
+              openEdges.add(parsed.fsPath.replaceAll('\\', '/'))
             }
-
-            const extra = fs
-              .readdirSync(dir)
-              .filter((f) => f.endsWith('.d.ts'))
-              .map((f) => path.join(dir, f).replaceAll('\\', '/'))
-
-            return [...names, ...extra.filter((f) => !names.includes(f))]
           }
+
+          const names = base().filter((name) => !name.endsWith('.edge') || openEdges.has(name.replaceAll('\\', '/')))
+
+          if (!dir) {
+            return names
+          }
+
+          let extra = extraDtsCache.get(dir)
+
+          if (!extra) {
+            extra = fs.existsSync(dir)
+              ? fs
+                  .readdirSync(dir)
+                  .filter((f) => f.endsWith('.d.ts'))
+                  .map((f) => path.join(dir, f).replaceAll('\\', '/'))
+              : []
+            extraDtsCache.set(dir, extra)
+          }
+
+          const seen = new Set(names)
+
+          for (const file of extra) {
+            if (!seen.has(file)) {
+              names.push(file)
+            }
+          }
+
+          return names
         }
 
         return {
@@ -470,6 +509,11 @@ export function startServer() {
           continue
         }
 
+        if (file.endsWith('.edge') && change.type !== FileChangeType.Changed) {
+          p.tagCache.at = 0
+          notifyHtmlDataChanged()
+        }
+
         // a project source, or a file a plug-in asked to watch (Livewire's components.json...)
         const isSource = /\.(ts|mts|cts|edge)$/.test(file) && !/[\\/](node_modules|\.adonisjs)[\\/]/.test(file)
 
@@ -504,11 +548,7 @@ export function startServer() {
     const names = p.plugins.map((plugin) => plugin.name).join(', ') || 'no plug-ins'
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)
-
-    for (const listener of htmlDataListeners) {
-      listener()
-    }
-
+    notifyHtmlDataChanged()
     recompileOpen(p)
   }
 
