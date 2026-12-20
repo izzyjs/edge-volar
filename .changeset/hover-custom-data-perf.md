@@ -1,7 +1,7 @@
 ---
-"edge-volar": minor
-"edge-volar-lsp": minor
-"vscode-edge-volar": minor
+'edge-volar': minor
+'edge-volar-lsp': minor
+'vscode-edge-volar': minor
 ---
 
 Add rich hover documentation, HTML custom data providers, and performance optimizations:
