@@ -28,7 +28,7 @@ export function edgeLanguagePlugin(getCtx: (fileName: string) => CompileContext)
       mappings: whole(source.length, {
         verification: true,
         completion: true,
-        semantic: false,
+        semantic: true,
         navigation: true,
         structure: false,
         format: false,

@@ -71,6 +71,8 @@ export default {
 | `viewTypesDir`                    | Where the views codegen writes `views.d.ts` (default `outDir`). The AdonisJS plug-in puts it next to AdonisJS's own codegen, so `tsc` reads the same file.                            |
 | `directives` (api 3)              | Attributes whose value names a member of the template state, like Livewire's `wire:click`. See below.                                                                                 |
 | `elements` (api 3)                | HTML-like elements your library turns into Edge tags (`<x-button />`). See below.                                                                                                     |
+| `componentDocs`                   | Component documentation (`title`, `description`, `slots`, `references`) keyed by view path, shown on hover and completion for `@tag` and `<x-...>`.                                   |
+| `htmlData`                        | Extra HTML tags and global attributes (VS Code `HTMLDataV1` subset) contributed to the HTML hover/completion service.                                                                 |
 
 `api` is `3`, or `2` for a plug-in without `directives`, `elements` or `tags[].call`; a plug-in with another version is skipped with a log line. A plug-in that throws is skipped too,
 the server keeps running.

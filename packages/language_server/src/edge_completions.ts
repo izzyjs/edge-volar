@@ -2,13 +2,21 @@
 //   @ / @!                         -> built-in Edge tags, plug-in tags and component tags
 //   @include('...') / @component() -> view names from the project's template folders
 //   <x-...>                        -> HTML-like component elements declared by plug-ins
-import { CORE_TAGS, type ElementSyntax, type TagDefinitions } from 'edge-volar'
+import { CORE_TAGS, type ComponentDoc, type ElementSyntax, type TagDefinitions } from 'edge-volar'
 import { URI } from 'vscode-uri'
+import {
+  BUILTIN_TAGS,
+  findComponentDoc,
+  formatBuiltinTagMarkdown,
+  formatComponentMarkdown,
+  formatPluginTagMarkdown,
+} from './docs.ts'
 import type { CompletionItem, LanguageServicePlugin, Position } from '@volar/language-service'
 
 export interface EdgeCompletionProject {
   tags: TagDefinitions
   componentTags: Record<string, string>
+  componentDocs: Record<string, ComponentDoc>
   viewNames: ReadonlySet<string>
   elements: ElementSyntax[]
 }
@@ -18,134 +26,6 @@ const SNIPPET = 2
 const PLAIN = 1
 const MARKDOWN = 'markdown' as const
 const TRIGGER_SUGGEST = { title: 'suggest', command: 'editor.action.triggerSuggest' }
-
-interface BuiltinTagSpec {
-  name: string
-  detail: string
-  doc: string
-  insert: string
-  selfCloseInsert?: string
-  triggerSuggest?: boolean
-}
-
-const BUILTIN_TAGS: BuiltinTagSpec[] = [
-  {
-    name: 'if',
-    detail: 'Edge conditional',
-    doc: 'Insert an `@if` block.\n\nhttps://edgejs.dev/docs/conditionals',
-    insert: 'if($1)\n\t$0\n@end',
-  },
-  {
-    name: 'elseif',
-    detail: 'Edge conditional',
-    doc: 'Insert an `@elseif` branch.\n\nhttps://edgejs.dev/docs/conditionals',
-    insert: 'elseif($1)\n\t$0',
-  },
-  {
-    name: 'else',
-    detail: 'Edge conditional',
-    doc: 'Insert an `@else` branch.\n\nhttps://edgejs.dev/docs/conditionals',
-    insert: 'else\n\t$0',
-  },
-  {
-    name: 'unless',
-    detail: 'Inverse of @if',
-    doc: 'Insert an `@unless` block.\n\nhttps://edgejs.dev/docs/conditionals#the-unless-tag',
-    insert: 'unless($1)\n\t$0\n@end',
-  },
-  {
-    name: 'each',
-    detail: 'Edge loop',
-    doc: 'Iterate over an array or object.\n\nhttps://edgejs.dev/docs/loops',
-    insert: 'each(${1:item} in ${2:collection})\n\t$0\n@end',
-  },
-  {
-    name: 'component',
-    detail: 'Render a component',
-    doc: 'Render an Edge component.\n\nhttps://edgejs.dev/docs/components/introduction',
-    insert: "component('${1}', { $2 })\n\t$0\n@end",
-    selfCloseInsert: "component('${1}', { $2 })",
-  },
-  {
-    name: 'slot',
-    detail: 'Define a component slot',
-    doc: 'Define a named slot inside a component.\n\nhttps://edgejs.dev/docs/components/slots',
-    insert: "slot('${1:name}')\n\t$0\n@end",
-  },
-  {
-    name: 'include',
-    detail: 'Include a partial',
-    doc: 'Include another Edge template.\n\nhttps://edgejs.dev/docs/partials',
-    insert: "include('${1}')",
-    triggerSuggest: true,
-  },
-  {
-    name: 'includeIf',
-    detail: 'Conditionally include a partial',
-    doc: 'Include a partial when a condition is truthy.\n\nhttps://edgejs.dev/docs/partials#include-conditionally',
-    insert: "includeIf(${1:condition}, '${2}')",
-  },
-  {
-    name: 'let',
-    detail: 'Declare a local variable',
-    doc: 'Declare a variable scoped to the current block.\n\nhttps://edgejs.dev/docs/templates_state#inline-variables',
-    insert: 'let(${1:name} = ${2:value})',
-  },
-  {
-    name: 'assign',
-    detail: 'Reassign a local variable',
-    doc: 'Reassign an existing variable.\n\nhttps://edgejs.dev/docs/templates_state#inline-variables',
-    insert: 'assign(${1:name} = ${2:value})',
-  },
-  {
-    name: 'eval',
-    detail: 'Evaluate an expression',
-    doc: 'Evaluate a JavaScript expression without writing output.',
-    insert: 'eval($1)',
-  },
-  {
-    name: 'inject',
-    detail: 'Share state with child components',
-    doc: 'Provide values to nested components via `$context`.\n\nhttps://edgejs.dev/docs/components/provide_inject',
-    insert: 'inject($1)',
-  },
-  {
-    name: 'stack',
-    detail: 'Render a stack',
-    doc: 'Output items pushed into a named stack.\n\nhttps://edgejs.dev/docs/stacks',
-    insert: "stack('${1:name}')",
-  },
-  {
-    name: 'pushTo',
-    detail: 'Push to a stack',
-    doc: 'Push markup into a named stack.\n\nhttps://edgejs.dev/docs/stacks',
-    insert: "pushTo('${1:name}')\n\t$0\n@end",
-  },
-  {
-    name: 'pushOnceTo',
-    detail: 'Push once to a stack',
-    doc: 'Push markup into a named stack at most once.\n\nhttps://edgejs.dev/docs/stacks',
-    insert: "pushOnceTo('${1:name}')\n\t$0\n@end",
-  },
-  {
-    name: 'debugger',
-    detail: 'Debugger breakpoint',
-    doc: 'Insert a JavaScript `debugger` statement.',
-    insert: 'debugger',
-  },
-  {
-    name: 'newError',
-    detail: 'Throw a template error',
-    doc: 'Throw an error pointing to the template caller location.',
-    insert: "newError('${1:message}', \\$caller.filename, \\$caller.line, \\$caller.col)",
-  },
-  {
-    name: 'end',
-    detail: 'Close a block tag',
-    doc: 'Close the nearest open Edge block tag.',
-    insert: 'end',
-  },
-]
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -169,7 +49,7 @@ function tagCompletions(
       label: spec.name,
       kind: KIND.keyword,
       detail: spec.detail,
-      documentation: { kind: MARKDOWN, value: spec.doc },
+      documentation: { kind: MARKDOWN, value: formatBuiltinTagMarkdown(spec) },
       filterText: spec.name,
       sortText: `0${String(i).padStart(2, '0')}`,
       insertTextFormat: newText.includes('$') ? SNIPPET : PLAIN,
@@ -189,11 +69,13 @@ function tagCompletions(
 
     const args = def.seekable ? '($1)' : ''
     const newText = def.block && !selfClosing ? `${name}${args}\n\t$0\n@end` : `${name}${args}`
+    const docMd = formatPluginTagMarkdown(name, def)
 
     items.push({
       label: name,
       kind: KIND.keyword,
       detail: 'Edge plug-in tag',
+      ...(docMd && { documentation: { kind: MARKDOWN, value: docMd } }),
       filterText: name,
       sortText: `1${name}`,
       insertTextFormat: newText.includes('$') ? SNIPPET : PLAIN,
@@ -203,11 +85,13 @@ function tagCompletions(
 
   for (const [tag, view] of Object.entries(project.componentTags)) {
     const newText = selfClosing ? `${tag}($1)` : `${tag}($1)\n\t$0\n@end`
+    const doc = findComponentDoc(project.componentDocs, view, tag)
 
     items.push({
       label: tag,
       kind: KIND.function,
-      detail: view,
+      detail: doc?.source ? `${doc.source} · ${view}` : view,
+      ...(doc && { documentation: { kind: MARKDOWN, value: formatComponentMarkdown(doc) } }),
       filterText: tag,
       sortText: `2${tag}`,
       insertTextFormat: SNIPPET,
@@ -354,10 +238,13 @@ export function edgeTagCompletionPlugin(
                 const name = elementNameFromView(view, syntax)
 
                 if (name) {
+                  const doc = findComponentDoc(project.componentDocs, view)
+
                   items.push({
                     label: name,
                     kind: KIND.function,
-                    detail: view,
+                    detail: doc?.source ? `${doc.source} · ${view}` : view,
+                    ...(doc && { documentation: { kind: MARKDOWN, value: formatComponentMarkdown(doc) } }),
                     filterText: name,
                     textEdit: { range, newText: name },
                   })

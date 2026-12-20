@@ -24,6 +24,8 @@ import { URI } from 'vscode-uri'
 import { edgeCompletionPlugin } from './completion.ts'
 import { edgeDiagnosticsPlugin } from './diagnostics.ts'
 import { edgeTagCompletionPlugin } from './edge_completions.ts'
+import { edgeHoverPlugin } from './hover.ts'
+import { createHtmlDataProviders } from './html_data.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
 import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
 import type { CompletionItem } from '@volar/language-server'
@@ -80,6 +82,26 @@ function isTemplateScope(item: CompletionItem) {
   return !data?.original?.data?.originalItem?.source && !item.label.startsWith('__')
 }
 
+/** Deduplicate items emitted by both HTML customData and edgeCompletionPlugin (e.g. wire:*), keeping the richer entry. */
+function dedupeCompletions(items: CompletionItem[]): CompletionItem[] {
+  const byLabel = new Map<string, number>()
+  const out: CompletionItem[] = []
+  const score = (item: CompletionItem) => (item.command ? 4 : 0) + (item.detail ? 2 : 0) + (item.documentation ? 1 : 0)
+
+  for (const item of items) {
+    const existingIdx = byLabel.get(item.label)
+
+    if (existingIdx === undefined) {
+      byLabel.set(item.label, out.length)
+      out.push(item)
+    } else if (score(item) > score(out[existingIdx])) {
+      out[existingIdx] = item
+    }
+  }
+
+  return out
+}
+
 const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'])
 
 /** A position written as `file:line:col` (1-based), relative to the file that holds the comment. */
@@ -132,6 +154,16 @@ export function startServer() {
   let trusted = true
   /** one Volar language per TypeScript project, to recompile open templates when the plug-ins change */
   const languages = new Set<Language<URI>>()
+  /** cached `.d.ts` files discovered in each project's `node_modules/.edge-lsp` (cleared on sync) */
+  const extraDtsCache = new Map<string, string[]>()
+  /** listeners registered by volar-service-html to refresh custom HTML data when plug-ins reload */
+  const htmlDataListeners = new Set<() => void>()
+
+  const notifyHtmlDataChanged = () => {
+    for (const listener of htmlDataListeners) {
+      listener()
+    }
+  }
 
   /** the deepest known project folder that contains the file (monorepos, nested apps) */
   const projectFor = (fileName: string) => {
@@ -148,6 +180,17 @@ export function startServer() {
     return best
   }
 
+  const ensureTagCache = (p: Project) => {
+    // first folder wins on a clash, as in viewsDirs; invalidated immediately by the file watcher on .edge create/delete
+    if (Date.now() - p.tagCache.at > 30_000) {
+      p.tagCache = {
+        at: Date.now(),
+        tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)),
+        viewNames: new Set(p.views.flatMap((dir) => Object.keys(listViews(dir)))),
+      }
+    }
+  }
+
   const getCtx = (fileName: string): CompileContext => {
     const p = projectFor(fileName)
 
@@ -155,14 +198,7 @@ export function startServer() {
       return {}
     }
 
-    // first folder wins on a clash, as in viewsDirs
-    if (Date.now() - p.tagCache.at > 2000) {
-      p.tagCache = {
-        at: Date.now(),
-        tags: Object.assign({}, ...[...p.views].reverse().map(listComponentTags)),
-        viewNames: new Set(p.views.flatMap((dir) => Object.keys(listViews(dir)))),
-      }
-    }
+    ensureTagCache(p)
 
     return contextFor(path.relative(p.root, fileName).split(path.sep).join('/'), p.plugins, {
       componentTags: p.tagCache.tags,
@@ -209,11 +245,11 @@ export function startServer() {
       }
 
       if (Array.isArray(result)) {
-        return result.filter(isTemplateScope)
+        return dedupeCompletions(result.filter(isTemplateScope))
       }
 
       if (result && 'items' in result) {
-        return { ...result, items: result.items.filter(isTemplateScope) }
+        return { ...result, items: dedupeCompletions(result.items.filter(isTemplateScope)) }
       }
 
       return result
@@ -244,6 +280,12 @@ export function startServer() {
   }
 
   const reportWritten = (files: string[]) => {
+    if (!files.length) {
+      return
+    }
+
+    extraDtsCache.clear()
+
     const changes = files.map((file) => ({
       uri: URI.file(file).toString(),
       type: FileChangeType.Created as FileChangeType,
@@ -296,24 +338,49 @@ export function startServer() {
       createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
         // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
         // become root files of the project, so the tsconfig needs no change.
+        // Also exclude unopened .edge templates from the TypeScript program: templates never import each other via TS
+        // (component Props already live in views.d.ts), so compiling 100+ closed templates only slows down startup and edits.
         const base = projectHost.getScriptFileNames.bind(projectHost)
+        const dir = configFileName ? path.join(path.dirname(configFileName), OUT_DIR) : undefined
 
-        if (configFileName) {
-          const dir = path.join(path.dirname(configFileName), OUT_DIR)
-          projectHost.getScriptFileNames = () => {
-            const names = base()
+        projectHost.getScriptFileNames = () => {
+          const openEdges = new Set<string>()
 
-            if (!fs.existsSync(dir)) {
-              return names
+          for (const doc of server.documents.all()) {
+            const parsed = URI.parse(doc.uri)
+
+            if (parsed.path.endsWith('.edge')) {
+              openEdges.add(parsed.fsPath.replaceAll('\\', '/'))
             }
-
-            const extra = fs
-              .readdirSync(dir)
-              .filter((f) => f.endsWith('.d.ts'))
-              .map((f) => path.join(dir, f).replaceAll('\\', '/'))
-
-            return [...names, ...extra.filter((f) => !names.includes(f))]
           }
+
+          const names = base().filter((name) => !name.endsWith('.edge') || openEdges.has(name.replaceAll('\\', '/')))
+
+          if (!dir) {
+            return names
+          }
+
+          let extra = extraDtsCache.get(dir)
+
+          if (!extra) {
+            extra = fs.existsSync(dir)
+              ? fs
+                  .readdirSync(dir)
+                  .filter((f) => f.endsWith('.d.ts'))
+                  .map((f) => path.join(dir, f).replaceAll('\\', '/'))
+              : []
+            extraDtsCache.set(dir, extra)
+          }
+
+          const seen = new Set(names)
+
+          for (const file of extra) {
+            if (!seen.has(file)) {
+              names.push(file)
+            }
+          }
+
+          return names
         }
 
         return {
@@ -337,12 +404,53 @@ export function startServer() {
           return {
             tags: ctx.tags ?? {},
             componentTags: ctx.componentTags ?? {},
+            componentDocs: ctx.componentDocs ?? {},
             viewNames: ctx.viewNames ?? new Set(),
             elements: ctx.elements ?? [],
           }
         }),
         ...createTsServices(ts),
-        createHtmlService(),
+        createHtmlService({
+          getCustomData: (context) => {
+            const configFile = context.project.typescript?.configFileName
+            const matched = configFile ? projectFor(path.dirname(configFile)) : undefined
+            const targetProjects = matched ? [matched] : [...projects.values()]
+
+            return createHtmlDataProviders(() =>
+              targetProjects.map((p) => {
+                ensureTagCache(p)
+
+                return {
+                  directives: p.plugins.flatMap((plugin) => plugin.directives ?? []),
+                  elements: p.plugins.flatMap((plugin) => plugin.elements ?? []),
+                  componentTags: p.tagCache.tags,
+                  componentDocs: Object.assign({}, ...p.plugins.map((plugin) => plugin.componentDocs ?? {})),
+                  htmlData: p.plugins.flatMap((plugin) => (plugin.htmlData ? [plugin.htmlData] : [])),
+                }
+              }),
+            )
+          },
+          onDidChangeCustomData: (listener) => {
+            htmlDataListeners.add(listener)
+
+            return { dispose: () => htmlDataListeners.delete(listener) }
+          },
+        }),
+        edgeHoverPlugin((f) => {
+          const p = projectFor(f)
+
+          if (!p) {
+            return undefined
+          }
+
+          const ctx = getCtx(f)
+
+          return {
+            tags: ctx.tags ?? {},
+            componentTags: ctx.componentTags ?? {},
+            componentDocs: ctx.componentDocs ?? {},
+          }
+        }),
         edgeDiagnosticsPlugin(),
         edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? []),
         edgeNavigationPlugin((f) => {
@@ -427,6 +535,11 @@ export function startServer() {
           continue
         }
 
+        if (file.endsWith('.edge') && change.type !== FileChangeType.Changed) {
+          p.tagCache.at = 0
+          notifyHtmlDataChanged()
+        }
+
         // a project source, or a file a plug-in asked to watch (Livewire's components.json...)
         const isSource = /\.(ts|mts|cts|edge)$/.test(file) && !/[\\/](node_modules|\.adonisjs)[\\/]/.test(file)
 
@@ -461,6 +574,7 @@ export function startServer() {
     const names = p.plugins.map((plugin) => plugin.name).join(', ') || 'no plug-ins'
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)
+    notifyHtmlDataChanged()
     recompileOpen(p)
   }
 

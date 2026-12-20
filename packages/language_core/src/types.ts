@@ -1,5 +1,44 @@
 import type { LexerTagDefinitionContract } from 'edge-lexer/types'
 
+/** A clickable documentation link shown in hover and completion cards. */
+export interface DocReference {
+  name: string
+  url: string
+}
+
+/** Documentation for a component view (`components/ui/button`): shown on hover and completion for `@tag` and `<x-...>`. */
+export interface ComponentDoc {
+  title?: string
+  description: string
+  /** Optional library label shown next to the title, e.g. `@izzyjs/ui`. */
+  source?: string
+  /** Documented slots of the component (`main`, `actions`, ...). */
+  slots?: { name: string; description: string }[]
+  references?: DocReference[]
+}
+
+/** Custom HTML tags and global attributes (VS Code HTMLDataV1 subset) contributed to the HTML language service. */
+export interface HtmlCustomData {
+  tags?: {
+    name: string
+    description?: string
+    attributes?: {
+      name: string
+      description?: string
+      values?: { name: string; description?: string }[]
+      references?: DocReference[]
+    }[]
+    references?: DocReference[]
+    void?: boolean
+  }[]
+  globalAttributes?: {
+    name: string
+    description?: string
+    values?: { name: string; description?: string }[]
+    references?: DocReference[]
+  }[]
+}
+
 /** An Edge tag a library registers with `edge.registerTag`. */
 export interface TagDefinition extends LexerTagDefinitionContract {
   /**
@@ -7,6 +46,10 @@ export interface TagDefinition extends LexerTagDefinitionContract {
    * `__tag(name, ...)`, so they are type-checked: `@livewire('counter', { count: 1 })` -> `__livewire('counter', ...)`.
    */
   call?: string
+  /** Short documentation shown on hover and `@` completion. */
+  description?: string
+  /** Documentation links shown at the bottom of the hover card. */
+  references?: DocReference[]
 }
 
 /** Extra Edge tags, keyed by tag name. */
@@ -64,6 +107,8 @@ export interface DirectiveSet {
   extraMethods?: [name: string, doc: string][]
   /** State methods a directive never calls (lifecycle hooks): left out of method completion. */
   isHiddenMethod?(name: string): boolean
+  /** Documentation links shown on hover for this directive set's HTML attributes. */
+  references?: DocReference[]
 }
 
 /** What a plug-in teaches the server about a project. Every field is optional. */
@@ -86,6 +131,10 @@ export interface PluginContribution {
   directives?: DirectiveSet[]
   /** HTML-like elements turned into Edge tags (api 3). */
   elements?: ElementSyntax[]
+  /** Component documentation keyed by view name (`components/ui/button` or `ui/button`) or tag name. */
+  componentDocs?: Record<string, ComponentDoc>
+  /** Extra HTML tags and global attributes for hover and completion in the HTML view. */
+  htmlData?: HtmlCustomData
 }
 
 export interface PluginContext {
@@ -121,6 +170,8 @@ export interface CompileContext {
   viewNames?: ReadonlySet<string>
   /** The file is a component (under a components/ folder): `$props` is typed from its Props. */
   component?: boolean
+  /** Component documentation merged from plug-ins. */
+  componentDocs?: Record<string, ComponentDoc>
 }
 
 /** A syntax error edge-lexer reported on a template, mapped to offsets in the original source. */
