@@ -91,8 +91,8 @@ test.group('vscode / VSIX packaging', () => {
       assert.include(names, 'extension/dist/extension.cjs')
       assert.include(names, 'extension/dist/server.cjs')
       assert.notInclude(names, 'extension/dist/ts-plugin/index.cjs')
-      assert.match(contentTypes, /Extension="cjs"/i)
-      assert.match(contentTypes, /Extension="json"/i)
+      assert.lengthOf(contentTypes.match(/Extension="\.?cjs"/gi) ?? [], 1)
+      assert.lengthOf(contentTypes.match(/Extension="\.?json"/gi) ?? [], 1)
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
