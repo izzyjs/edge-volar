@@ -1,5 +1,6 @@
 **
 !dist/**
+!node_modules/edge-volar-ts-plugin/**
 !syntaxes/**
 !snippets/**
 !language-configuration.json

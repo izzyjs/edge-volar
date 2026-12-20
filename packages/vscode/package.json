@@ -35,7 +35,7 @@
   "main": "./dist/extension.cjs",
   "scripts": {
     "build": "node --conditions=source --import=@poppinss/ts-exec bin/build.ts",
-    "package": "npm run build && vsce package --no-dependencies"
+    "package": "npm run build && node --conditions=source --import=@poppinss/ts-exec bin/package.ts"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",
@@ -52,6 +52,12 @@
       {
         "languageId": "edge",
         "autoInsert": true
+      }
+    ],
+    "typescriptServerPlugins": [
+      {
+        "name": "edge-volar-ts-plugin",
+        "enableForWorkspaceTypeScriptVersions": true
       }
     ],
     "languages": [
@@ -93,6 +99,11 @@
           "type": "boolean",
           "default": true,
           "description": "Turns the Edge language server on."
+        },
+        "edgeLsp.hybridMode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Share VS Code's built-in TypeScript server instead of running a separate TypeScript instance."
         },
         "edgeLsp.trace.server": {
           "type": "string",

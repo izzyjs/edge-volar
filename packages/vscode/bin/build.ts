@@ -1,5 +1,5 @@
-// Bundles the extension and the language server into dist/. The server is bundled from edge-volar-lsp's sources
-// (the `source` export condition), TypeScript included: the server still prefers the workspace's own TypeScript.
+// Bundles the extension, the language server, and the TypeScript Server Plugin (Hybrid Mode).
+// The server is bundled from edge-volar-lsp's sources (the `source` export condition).
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -7,7 +7,11 @@ import { build } from 'esbuild'
 
 const root = new URL('../', import.meta.url)
 
+const tsPluginDir = new URL('node_modules/edge-volar-ts-plugin/', root)
+
 fs.mkdirSync(new URL('dist/', root), { recursive: true })
+
+fs.mkdirSync(tsPluginDir, { recursive: true })
 
 const common = {
   bundle: true,
@@ -18,6 +22,21 @@ const common = {
 } as const
 
 await build({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.cjs', external: ['vscode'] })
+
+await build({
+  ...common,
+  entryPoints: ['src/ts_plugin_entry.ts'],
+  outfile: 'node_modules/edge-volar-ts-plugin/index.cjs',
+  conditions: ['source'],
+  mainFields: ['module', 'main'],
+  footer: { js: 'module.exports = module.exports.default;' },
+})
+
+fs.writeFileSync(
+  new URL('package.json', tsPluginDir),
+  JSON.stringify({ name: 'edge-volar-ts-plugin', version: '0.0.0', private: true, main: './index.cjs' }, null, 2) +
+    '\n',
+)
 
 await build({
   ...common,
