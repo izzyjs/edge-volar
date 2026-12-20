@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { SUPPORTED_APIS } from './define_plugin.ts'
 import { RUNTIME_DTS, EDGE_GLOBALS } from './runtime_dts.ts'
 import { viewTypes, listViews } from './views_codegen.ts'
-import type { CompileContext, DirectiveSet, EdgePlugin, ElementSyntax, LoadedPlugin } from './types.ts'
+import type { CompileContext, ComponentDoc, DirectiveSet, EdgePlugin, ElementSyntax, LoadedPlugin } from './types.ts'
 
 /** Where the server writes its .d.ts: inside node_modules, so no project needs a .gitignore entry for it. */
 export const OUT_DIR = 'node_modules/.edge-lsp'
@@ -161,18 +161,21 @@ export function contextFor(
     tags: NonNullable<CompileContext['tags']>
     directives: DirectiveSet[]
     elements: ElementSyntax[]
+    componentDocs: Record<string, ComponentDoc>
   } = {
     componentTags,
     globals: [...EDGE_GLOBALS],
     tags: {},
     directives: [],
     elements: [],
+    componentDocs: {},
     viewNames,
     component: /(^|\/)components\//.test(relPath),
   }
 
   for (const plugin of plugins) {
     Object.assign(ctx.tags, plugin.tags ?? {})
+    Object.assign(ctx.componentDocs, plugin.componentDocs ?? {})
     ctx.globals.push(...(plugin.globals ?? []))
     ctx.directives.push(...(plugin.directives ?? []))
     ctx.elements.push(...(plugin.elements ?? []))
