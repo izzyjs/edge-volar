@@ -35,8 +35,18 @@ export default {
           target: (d) => (d.startsWith('model') ? 'properties' : d === 'key' ? undefined : 'methods'),
           extraMethods: [['$refresh', 'Re-render']],
           isHiddenMethod: (name) => name === 'mount',
+          references: [{ name: 'Fixture Docs', url: 'https://example.com/wire' }],
         },
       ],
+      componentDocs: {
+        'components/ui/button': {
+          title: 'Button',
+          source: 'fixture-ui',
+          description: 'Pill-shaped button with tones and sizes.',
+          slots: [{ name: 'main', description: 'The label.' }],
+          references: [{ name: 'Fixture UI Docs', url: 'https://example.com/ui/button' }],
+        },
+      },
       // edge-tags-like elements: <x-ui.button size="sm" /> is the component components/ui/button
       elements: [{ prefix: 'x-', tag: 'component', name: 'view', disks: true, slot: 'x-slot', verbatim: ['wire:'] }],
       // like Livewire's components.json: fixture.json may list the typed views (default: counter.edge)

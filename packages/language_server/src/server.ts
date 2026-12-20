@@ -24,6 +24,8 @@ import { URI } from 'vscode-uri'
 import { edgeCompletionPlugin } from './completion.ts'
 import { edgeDiagnosticsPlugin } from './diagnostics.ts'
 import { edgeTagCompletionPlugin } from './edge_completions.ts'
+import { edgeHoverPlugin } from './hover.ts'
+import { createHtmlDataProviders } from './html_data.ts'
 import { edgeNavigationPlugin } from './navigation.ts'
 import type { DidChangeWatchedFilesParams, Language, Range } from '@volar/language-server'
 import type { CompletionItem } from '@volar/language-server'
@@ -132,6 +134,8 @@ export function startServer() {
   let trusted = true
   /** one Volar language per TypeScript project, to recompile open templates when the plug-ins change */
   const languages = new Set<Language<URI>>()
+  /** listeners registered by volar-service-html to refresh custom HTML data when plug-ins reload */
+  const htmlDataListeners = new Set<() => void>()
 
   /** the deepest known project folder that contains the file (monorepos, nested apps) */
   const projectFor = (fileName: string) => {
@@ -337,12 +341,51 @@ export function startServer() {
           return {
             tags: ctx.tags ?? {},
             componentTags: ctx.componentTags ?? {},
+            componentDocs: ctx.componentDocs ?? {},
             viewNames: ctx.viewNames ?? new Set(),
             elements: ctx.elements ?? [],
           }
         }),
         ...createTsServices(ts),
-        createHtmlService(),
+        createHtmlService({
+          getCustomData: () =>
+            createHtmlDataProviders(() =>
+              [...projects.values()].map((p) => {
+                // ensure tagCache is populated before building element tag names
+                if (!p.tagCache.at) {
+                  getCtx(path.join(p.root, 'a.edge'))
+                }
+
+                return {
+                  directives: p.plugins.flatMap((plugin) => plugin.directives ?? []),
+                  elements: p.plugins.flatMap((plugin) => plugin.elements ?? []),
+                  componentTags: p.tagCache.tags,
+                  componentDocs: Object.assign({}, ...p.plugins.map((plugin) => plugin.componentDocs ?? {})),
+                  htmlData: p.plugins.flatMap((plugin) => (plugin.htmlData ? [plugin.htmlData] : [])),
+                }
+              }),
+            ),
+          onDidChangeCustomData: (listener) => {
+            htmlDataListeners.add(listener)
+
+            return { dispose: () => htmlDataListeners.delete(listener) }
+          },
+        }),
+        edgeHoverPlugin((f) => {
+          const p = projectFor(f)
+
+          if (!p) {
+            return undefined
+          }
+
+          const ctx = getCtx(f)
+
+          return {
+            tags: ctx.tags ?? {},
+            componentTags: ctx.componentTags ?? {},
+            componentDocs: ctx.componentDocs ?? {},
+          }
+        }),
         edgeDiagnosticsPlugin(),
         edgeCompletionPlugin(ts, (f) => getCtx(f).directives ?? []),
         edgeNavigationPlugin((f) => {
@@ -461,6 +504,11 @@ export function startServer() {
     const names = p.plugins.map((plugin) => plugin.name).join(', ') || 'no plug-ins'
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)
+
+    for (const listener of htmlDataListeners) {
+      listener()
+    }
+
     recompileOpen(p)
   }
 

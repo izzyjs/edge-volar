@@ -177,6 +177,24 @@ test.group('language server (trusted workspace)', (group) => {
     assert.includeMembers(inInclude, ['counter', 'components/ui/button'])
     assert.include(inComponent, 'components/ui/button')
   })
+
+  test('hover documents built-in tags, component tags, and directive HTML attributes', async ({ assert }) => {
+    const eachRaw = await server.hover(uri, positionOf(src, '@each', 2))
+    const eachHover = JSON.stringify(eachRaw)
+    assert.include(eachHover, 'Iterate over an array or object')
+    assert.include(eachHover, 'https://edgejs.dev/docs/loops')
+
+    const buttonRaw = await server.hover(uri, positionOf(src, '@ui.button', 5))
+    const buttonHover = JSON.stringify(buttonRaw)
+    assert.include(buttonHover, 'Button')
+    assert.include(buttonHover, 'Pill-shaped button with tones and sizes.')
+    assert.include(buttonHover, 'Fixture UI Docs')
+
+    const wireRaw = await server.hover(uri, positionOf(src, 'wire:click="increment"', 3))
+    const wireHover = JSON.stringify(wireRaw)
+    assert.include(wireHover, 'Call a method on click')
+    assert.include(wireHover, 'Fixture Docs')
+  })
 })
 
 test.group('language server: HTML-like component elements', (group) => {
@@ -229,6 +247,14 @@ test.group('language server: HTML-like component elements', (group) => {
     const labels = await server.completions(uri, positionOf(edited, '<x-ui.\n', 6))
     server.change(uri, src)
     assert.include(labels, 'x-ui.button')
+  })
+
+  test('hover on an HTML-like component element shows componentDocs via HTML custom data', async ({ assert }) => {
+    const raw = await server.hover(uri, positionOf(src, '<x-ui.button', 5))
+    const hover = JSON.stringify(raw)
+    assert.include(hover, 'Button')
+    assert.include(hover, 'Pill-shaped button with tones and sizes.')
+    assert.include(hover, 'Fixture UI Docs')
   })
 })
 
