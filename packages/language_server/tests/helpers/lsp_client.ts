@@ -38,7 +38,20 @@ export const at = (p: Position) => `${p.line + 1}:${p.character + 1}`
 /** File a location points at, whether the server answered with a Location or a LocationLink */
 export const targetOf = (d: Located) => d.uri ?? d.targetUri ?? ''
 
-export async function startServer(root: string, { trusted = true } = {}) {
+export type TsServerResult = Record<string, unknown> | null
+
+export async function startServer(
+  root: string,
+  {
+    trusted = true,
+    hybridMode = false,
+    onTsServerRequest,
+  }: {
+    trusted?: boolean
+    hybridMode?: boolean
+    onTsServerRequest?: (command: string, args: unknown) => Promise<TsServerResult>
+  } = {},
+) {
   const proc = spawn(process.execPath, ['--conditions=source', '--import=@poppinss/ts-exec', SERVER, '--stdio'], {
     stdio: ['pipe', 'pipe', 'inherit'],
   })
@@ -49,6 +62,19 @@ export async function startServer(root: string, { trusted = true } = {}) {
   conn.onNotification('window/logMessage', (m: { message: string }) => {
     logs.push(m.message)
   })
+
+  if (onTsServerRequest) {
+    conn.onNotification('tsserver/request', async (payload: { id: number; command: string; args: unknown }) => {
+      try {
+        const result = await onTsServerRequest(payload.command, payload.args)
+        void conn.sendNotification('tsserver/response', { id: payload.id, result })
+      } catch (error) {
+        logs.push(`[test tsserver error] ${error instanceof Error ? error.message : String(error)}`)
+        void conn.sendNotification('tsserver/response', { id: payload.id, result: null })
+      }
+    })
+  }
+
   conn.onRequest(
     'client/registerCapability',
     (p: { registrations: { method: string; registerOptions?: { watchers: FileSystemWatcher[] } }[] }) => {
@@ -71,7 +97,7 @@ export async function startServer(root: string, { trusted = true } = {}) {
       textDocument: { diagnostic: {}, completion: {}, hover: { contentFormat: ['markdown'] }, definition: {} },
       workspace: { didChangeWatchedFiles: { dynamicRegistration: true } },
     },
-    initializationOptions: { trusted },
+    initializationOptions: { trusted, hybridMode },
   })
   conn.sendNotification('initialized', {})
 
