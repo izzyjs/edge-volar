@@ -6,12 +6,12 @@ import path from 'node:path'
 import { build } from 'esbuild'
 
 const root = new URL('../', import.meta.url)
+const distPluginDir = new URL('dist/ts-plugin/', root)
+const localPluginDir = new URL('node_modules/edge-volar-ts-plugin/', root)
 
-const tsPluginDir = new URL('node_modules/edge-volar-ts-plugin/', root)
+fs.mkdirSync(distPluginDir, { recursive: true })
 
-fs.mkdirSync(new URL('dist/', root), { recursive: true })
-
-fs.mkdirSync(tsPluginDir, { recursive: true })
+fs.mkdirSync(localPluginDir, { recursive: true })
 
 const common = {
   bundle: true,
@@ -26,17 +26,21 @@ await build({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/exten
 await build({
   ...common,
   entryPoints: ['src/ts_plugin_entry.ts'],
-  outfile: 'node_modules/edge-volar-ts-plugin/index.cjs',
+  outfile: 'dist/ts-plugin/index.cjs',
   conditions: ['source'],
   mainFields: ['module', 'main'],
   footer: { js: 'module.exports = module.exports.default;' },
 })
 
-fs.writeFileSync(
-  new URL('package.json', tsPluginDir),
-  JSON.stringify({ name: 'edge-volar-ts-plugin', version: '0.0.0', private: true, main: './index.cjs' }, null, 2) +
-    '\n',
-)
+const pluginManifest =
+  JSON.stringify({ name: 'edge-volar-ts-plugin', version: '0.0.0', private: true, main: './index.cjs' }, null, 2) + '\n'
+
+fs.writeFileSync(new URL('package.json', distPluginDir), pluginManifest)
+
+// Mirror into local node_modules/edge-volar-ts-plugin so Extension Host (F5) and tsserver probe tests find it
+fs.copyFileSync(new URL('index.cjs', distPluginDir), new URL('index.cjs', localPluginDir))
+
+fs.writeFileSync(new URL('package.json', localPluginDir), pluginManifest)
 
 await build({
   ...common,

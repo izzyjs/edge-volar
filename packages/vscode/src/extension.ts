@@ -1,12 +1,9 @@
-import path from 'node:path'
 import * as vscode from 'vscode'
 import { LanguageClient, TransportKind, type ServerOptions } from 'vscode-languageclient/node.js'
 import { findProjectRoot, findTemplateLinks, viewRootsFor } from './ts_links.ts'
 
 let client: LanguageClient | undefined
-let activeHybridMode = false
-
-const bootedRoots = new Map<string, Promise<void>>()
+let bootPromise: Promise<boolean> | undefined
 
 type TsServerBody = Record<string, unknown> | null
 
@@ -32,49 +29,68 @@ function unwrapTsResponse(res: unknown): { retryable: boolean; body: TsServerBod
   return { retryable: false, body: res as TsServerBody }
 }
 
-/**
- * Ensures VS Code's tsserver has loaded edge-volar-ts-plugin for a project (needed when a .edge file is opened
- * before any .ts file in that workspace) by briefly opening an in-memory anchor file under projectRoot.
- */
-function bootTsPlugin(projectRoot: string): Promise<void> {
-  const existing = bootedRoots.get(projectRoot)
+async function pingTsPlugin(): Promise<boolean> {
+  try {
+    const res = await vscode.commands.executeCommand('typescript.tsserverRequest', '_edge:ping', {})
+    const unwrapped = unwrapTsResponse(res)
 
-  if (existing) {
-    return existing
+    return Boolean(!unwrapped.retryable && unwrapped.body && unwrapped.body.ok === true)
+  } catch {
+    return false
   }
-
-  const anchor = path.join(projectRoot, '__edge_boot__.ts').replaceAll('\\', '/')
-
-  const promise = (async () => {
-    try {
-      await vscode.commands.executeCommand('typescript.tsserverRequest', 'updateOpen', {
-        openFiles: [
-          {
-            file: anchor,
-            fileContent: 'export {}\n',
-            scriptKindName: 'TS',
-            projectRootPath: projectRoot.replaceAll('\\', '/'),
-          },
-        ],
-      })
-      await vscode.commands.executeCommand('typescript.tsserverRequest', 'updateOpen', {
-        closedFiles: [anchor],
-      })
-    } catch {
-      bootedRoots.delete(projectRoot)
-    }
-  })()
-
-  bootedRoots.set(projectRoot, promise)
-
-  return promise
 }
 
-async function sendToTsServer(command: string, args: unknown): Promise<TsServerBody> {
-  const root = (args as { projectRoot?: string } | undefined)?.projectRoot
+/**
+ * Ensures VS Code's tsserver has loaded `edge-volar-ts-plugin` and registered `_edge:*` session handlers.
+ * Opening an invisible untitled TypeScript document via `openTextDocument` (without showing an editor tab)
+ * prompts VS Code's `typescript-language-features` BufferSyncSupport to boot tsserver when a `.edge` file is
+ * opened before any `.ts` file — avoiding `updateOpen`, which VS Code's `tsserverRequest` allowlist blocks.
+ */
+function ensureTsPluginLoaded(): Promise<boolean> {
+  if (bootPromise) {
+    return bootPromise
+  }
+
+  bootPromise = (async () => {
+    const alive = await pingTsPlugin()
+
+    if (alive) {
+      return true
+    }
+
+    try {
+      await vscode.workspace.openTextDocument({ language: 'typescript', content: 'export {}\n' })
+    } catch {
+      bootPromise = undefined
+
+      return false
+    }
+
+    // Wait for tsserver to create its project and load the global plugin
+    for (let attempt = 0; attempt < 16; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const ready = await pingTsPlugin()
+
+      if (ready) {
+        return true
+      }
+    }
+
+    bootPromise = undefined
+
+    return false
+  })()
+
+  return bootPromise
+}
+
+async function sendToTsServer(command: string, args: unknown, token?: vscode.CancellationToken): Promise<TsServerBody> {
+  if (token?.isCancellationRequested) {
+    return null
+  }
 
   const run = async () => {
-    const res = await vscode.commands.executeCommand('typescript.tsserverRequest', command, args)
+    const res = await vscode.commands.executeCommand('typescript.tsserverRequest', command, args, undefined, token)
 
     return unwrapTsResponse(res)
   }
@@ -82,23 +98,35 @@ async function sendToTsServer(command: string, args: unknown): Promise<TsServerB
   try {
     const first = await run()
 
-    if (first.retryable && root) {
-      await bootTsPlugin(root)
+    if (first.retryable && !token?.isCancellationRequested) {
+      bootPromise = undefined
+      const loaded = await ensureTsPluginLoaded()
 
-      return (await run()).body
+      if (loaded) {
+        const retried = await run()
+
+        return retried.body
+      }
+
+      return null
     }
 
     return first.body
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
 
-    if (root && /unrecognized|not found|unknown command/i.test(message)) {
-      await bootTsPlugin(root)
+    if (!token?.isCancellationRequested && /unrecognized|not found|unknown command/i.test(message)) {
+      bootPromise = undefined
+      const loaded = await ensureTsPluginLoaded()
 
-      try {
-        return (await run()).body
-      } catch {
-        return null
+      if (loaded) {
+        try {
+          const retried = await run()
+
+          return retried.body
+        } catch {
+          return null
+        }
       }
     }
 
@@ -124,7 +152,7 @@ async function resolveHybridMode(): Promise<boolean> {
       await tsExt.activate()
     }
 
-    return true
+    return await ensureTsPluginLoaded()
   } catch {
     return false
   }
@@ -146,10 +174,9 @@ function createClient(context: vscode.ExtensionContext, hybridMode: boolean) {
   })
 
   if (hybridMode) {
-    lc.onNotification('tsserver/request', async (payload: { id: number; command: string; args: unknown }) => {
-      const result = await sendToTsServer(payload.command, payload.args)
-      void lc.sendNotification('tsserver/response', { id: payload.id, result })
-    })
+    lc.onRequest('tsserver/request', (payload: { command: string; args: unknown }, token) =>
+      sendToTsServer(payload.command, payload.args, token),
+    )
   }
 
   return lc
@@ -160,9 +187,9 @@ async function start(context: vscode.ExtensionContext) {
     return
   }
 
-  bootedRoots.clear()
-  activeHybridMode = await resolveHybridMode()
-  client = createClient(context, activeHybridMode)
+  bootPromise = undefined
+  const hybridMode = await resolveHybridMode()
+  client = createClient(context, hybridMode)
   await client.start()
 }
 
@@ -198,8 +225,8 @@ function registerTsTemplateLinks(): vscode.Disposable {
 }
 
 export async function activate(context: vscode.ExtensionContext) {
-  const restart = async () => {
-    if (activeHybridMode) {
+  const restart = async (restartTs = false) => {
+    if (restartTs) {
       await vscode.commands.executeCommand('typescript.restartTsServer')
     }
 
@@ -208,11 +235,13 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('edgeLsp.restart', restart),
-    vscode.workspace.onDidGrantWorkspaceTrust(restart),
+    vscode.commands.registerCommand('edgeLsp.restart', () => restart(false)),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => restart(false)),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
-      if (e.affectsConfiguration('edgeLsp.enable') || e.affectsConfiguration('edgeLsp.hybridMode')) {
-        await restart()
+      if (e.affectsConfiguration('edgeLsp.hybridMode')) {
+        await restart(true)
+      } else if (e.affectsConfiguration('edgeLsp.enable')) {
+        await restart(false)
       }
     }),
     registerTsTemplateLinks(),
