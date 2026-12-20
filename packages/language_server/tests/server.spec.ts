@@ -130,12 +130,13 @@ test.group('language server (trusted workspace)', (group) => {
     assert.notInclude(labels, 'mount')
   })
 
-  test('completes directive names inside a tag', async ({ assert }) => {
+  test('completes directive names inside a tag without duplicates', async ({ assert }) => {
     const edited = src.replace('<di', '<input wire:')
     server.change(uri, edited)
     const labels = await server.completions(uri, positionOf(edited, '<input wire:', 12))
     server.change(uri, src)
     assert.includeMembers(labels, ['wire:click', 'wire:model', 'wire:key'])
+    assert.equal(labels.filter((l) => l === 'wire:click').length, 1)
   })
 
   test('keeps completing after an edit leaves a mustache open', async ({ assert }) => {
@@ -194,6 +195,16 @@ test.group('language server (trusted workspace)', (group) => {
     const wireHover = JSON.stringify(wireRaw)
     assert.include(wireHover, 'Call a method on click')
     assert.include(wireHover, 'Fixture Docs')
+  })
+
+  test('hover ignores @tags inside Edge comments and HTML attribute strings', async ({ assert }) => {
+    const edited = '{{-- @if(count) --}}\n<div title="@if">hi</div>\n'
+    server.change(uri, edited)
+    const inComment = await server.hover(uri, positionOf(edited, '@if(count)', 2))
+    const inAttr = await server.hover(uri, positionOf(edited, 'title="@if"', 9))
+    server.change(uri, src)
+    assert.isNull(inComment)
+    assert.notInclude(JSON.stringify(inAttr), 'Conditional block')
   })
 })
 

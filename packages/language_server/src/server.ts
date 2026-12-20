@@ -82,6 +82,26 @@ function isTemplateScope(item: CompletionItem) {
   return !data?.original?.data?.originalItem?.source && !item.label.startsWith('__')
 }
 
+/** Deduplicate items emitted by both HTML customData and edgeCompletionPlugin (e.g. wire:*), keeping the richer entry. */
+function dedupeCompletions(items: CompletionItem[]): CompletionItem[] {
+  const byLabel = new Map<string, number>()
+  const out: CompletionItem[] = []
+  const score = (item: CompletionItem) => (item.command ? 4 : 0) + (item.detail ? 2 : 0) + (item.documentation ? 1 : 0)
+
+  for (const item of items) {
+    const existingIdx = byLabel.get(item.label)
+
+    if (existingIdx === undefined) {
+      byLabel.set(item.label, out.length)
+      out.push(item)
+    } else if (score(item) > score(out[existingIdx])) {
+      out[existingIdx] = item
+    }
+  }
+
+  return out
+}
+
 const LOCKFILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'])
 
 /** A position written as `file:line:col` (1-based), relative to the file that holds the comment. */
@@ -160,13 +180,7 @@ export function startServer() {
     return best
   }
 
-  const getCtx = (fileName: string): CompileContext => {
-    const p = projectFor(fileName)
-
-    if (!p) {
-      return {}
-    }
-
+  const ensureTagCache = (p: Project) => {
     // first folder wins on a clash, as in viewsDirs; invalidated immediately by the file watcher on .edge create/delete
     if (Date.now() - p.tagCache.at > 30_000) {
       p.tagCache = {
@@ -175,6 +189,16 @@ export function startServer() {
         viewNames: new Set(p.views.flatMap((dir) => Object.keys(listViews(dir)))),
       }
     }
+  }
+
+  const getCtx = (fileName: string): CompileContext => {
+    const p = projectFor(fileName)
+
+    if (!p) {
+      return {}
+    }
+
+    ensureTagCache(p)
 
     return contextFor(path.relative(p.root, fileName).split(path.sep).join('/'), p.plugins, {
       componentTags: p.tagCache.tags,
@@ -221,11 +245,11 @@ export function startServer() {
       }
 
       if (Array.isArray(result)) {
-        return result.filter(isTemplateScope)
+        return dedupeCompletions(result.filter(isTemplateScope))
       }
 
       if (result && 'items' in result) {
-        return { ...result, items: result.items.filter(isTemplateScope) }
+        return { ...result, items: dedupeCompletions(result.items.filter(isTemplateScope)) }
       }
 
       return result
@@ -387,13 +411,14 @@ export function startServer() {
         }),
         ...createTsServices(ts),
         createHtmlService({
-          getCustomData: () =>
-            createHtmlDataProviders(() =>
-              [...projects.values()].map((p) => {
-                // ensure tagCache is populated before building element tag names
-                if (!p.tagCache.at) {
-                  getCtx(path.join(p.root, 'a.edge'))
-                }
+          getCustomData: (context) => {
+            const configFile = context.project.typescript?.configFileName
+            const matched = configFile ? projectFor(path.dirname(configFile)) : undefined
+            const targetProjects = matched ? [matched] : [...projects.values()]
+
+            return createHtmlDataProviders(() =>
+              targetProjects.map((p) => {
+                ensureTagCache(p)
 
                 return {
                   directives: p.plugins.flatMap((plugin) => plugin.directives ?? []),
@@ -403,7 +428,8 @@ export function startServer() {
                   htmlData: p.plugins.flatMap((plugin) => (plugin.htmlData ? [plugin.htmlData] : [])),
                 }
               }),
-            ),
+            )
+          },
           onDidChangeCustomData: (listener) => {
             htmlDataListeners.add(listener)
 

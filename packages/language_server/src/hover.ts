@@ -37,6 +37,14 @@ export function edgeHoverPlugin(projectOf: (fileName: string) => EdgeHoverProjec
 
           const text = document.getText()
           const offset = document.offsetAt(position)
+
+          // Ignore Edge comments (`{{-- ... --}}`)
+          const lastCommentOpen = text.lastIndexOf('{{--', offset)
+
+          if (lastCommentOpen >= 0 && text.lastIndexOf('--}}', offset) < lastCommentOpen) {
+            return undefined
+          }
+
           const lineStart = text.lastIndexOf('\n', offset - 1) + 1
           const newline = text.indexOf('\n', offset)
           const line = text.slice(lineStart, newline < 0 ? text.length : newline)
@@ -53,6 +61,14 @@ export function edgeHoverPlugin(projectOf: (fileName: string) => EdgeHoverProjec
             const fullEnd = fullStart + m[2].length
 
             if (col < fullStart || col > fullEnd) {
+              continue
+            }
+
+            // Skip `@tag` inside HTML attribute values like `<div title="@if">`
+            const before = line.slice(0, fullStart)
+            const insideHtmlTag = before.lastIndexOf('<') > before.lastIndexOf('>')
+
+            if (insideHtmlTag && /=\s*(?:"[^"]*|'[^']*)$/.test(before)) {
               continue
             }
 
