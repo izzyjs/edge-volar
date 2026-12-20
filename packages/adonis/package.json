@@ -1,6 +1,6 @@
 {
   "name": "edge-volar-adonis",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "AdonisJS for the Edge language server: globals, resources/views and typed view.render() from @ts Props",
   "keywords": [
     "adonisjs",
@@ -47,7 +47,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "edge-volar": "^0.5.0"
+    "edge-volar": "^0.5.1"
   },
   "devDependencies": {
     "@adonisjs/assembler": "^8.6.2",

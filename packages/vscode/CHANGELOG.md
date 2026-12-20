@@ -1,5 +1,11 @@
 # vscode-edge-volar
 
+## 0.5.1
+
+### Patch Changes
+
+- [#25](https://github.com/izzyjs/edge-volar/pull/25) [`b776ec1`](https://github.com/izzyjs/edge-volar/commit/b776ec132561118cbadb19e30d6bf7d6cd8f9618) Thanks [@lncitador](https://github.com/lncitador)! - Fix duplicate `.cjs` and `.json` entries in `[Content_Types].xml` when embedding `edge-volar-ts-plugin` into the `.vsix` archive so Visual Studio Marketplace accepts the package.
+
 ## 0.5.0
 
 ### Minor Changes
