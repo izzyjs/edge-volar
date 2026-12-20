@@ -337,6 +337,46 @@ function findConfiguredProject(
   return direct
 }
 
+const AMBIENT_RE = /\bdeclare\s+(?:module|global)\b|\/\/\/\s*<reference/
+
+function filterSlimRoots(
+  ts: TS,
+  files: readonly string[],
+  ambientCache: Map<string, { mtimeMs: number; isAmbient: boolean }>,
+): string[] {
+  const out: string[] = []
+
+  for (const file of files) {
+    const norm = normalize(file)
+
+    if (norm.endsWith('.d.ts') || /(?:^|\/)types\//.test(norm)) {
+      out.push(file)
+      continue
+    }
+
+    const mtimeMs = safeMtimeMs(file)
+    const cached = ambientCache.get(norm)
+
+    if (cached && cached.mtimeMs === mtimeMs) {
+      if (cached.isAmbient) {
+        out.push(file)
+      }
+
+      continue
+    }
+
+    const content = ts.sys.readFile(file)
+    const isAmbient = content !== undefined && AMBIENT_RE.test(content)
+    ambientCache.set(norm, { mtimeMs, isAmbient })
+
+    if (isAmbient) {
+      out.push(file)
+    }
+  }
+
+  return out
+}
+
 function createShadowProject(
   ts: TS,
   projectService: ts.server.ProjectService,
@@ -352,6 +392,9 @@ function createShadowProject(
     parsedConfig: undefined as ParsedTsConfig | undefined,
     localVersion: 1,
   }
+
+  const ambientCache = new Map<string, { mtimeMs: number; isAmbient: boolean }>()
+  const outDirPrefix = `${normalize(path.join(root, 'node_modules/.edge-lsp'))}/`
 
   // Cached per request so 2,000-file getScriptVersion loops don't repeat configuredProjects/realpathSync lookups (M3)
   let cachedConfigured: ts.server.ConfiguredProject | undefined
@@ -432,7 +475,10 @@ function createShadowProject(
 
     getScriptFileNames: () => {
       const configured = activeConfig()
-      const base = configured ? configured.getScriptFileNames() : (diskConfig()?.fileNames ?? [])
+      const rawBase = configured ? configured.getScriptFileNames() : (diskConfig()?.fileNames ?? [])
+      // Only include .d.ts, types/, and ambient module/global augmentations as roots; component classes and models
+      // are pulled in on demand via imports from extraDts and open .edge templates (cuts program size & latency ~3.6x).
+      const base = filterSlimRoots(ts, rawBase, ambientCache)
       const seen = new Set(base.map(normalize))
       const out = [...base]
 
@@ -465,6 +511,10 @@ function createShadowProject(
 
       if (dts) {
         return String(dts.version)
+      }
+
+      if (norm.startsWith(outDirPrefix)) {
+        return `${state.dtsVersion}:${safeMtimeMs(fileName)}`
       }
 
       // Live version from tsserver (reflects unsaved edits in open .ts files immediately!)
