@@ -3,7 +3,7 @@ import { LanguageClient, TransportKind, type ServerOptions } from 'vscode-langua
 import { findProjectRoot, findTemplateLinks, viewRootsFor } from './ts_links.ts'
 
 let client: LanguageClient | undefined
-let bootPromise: Promise<boolean> | undefined
+let bootPromise: Promise<string | undefined> | undefined
 let bootDoc: vscode.TextDocument | undefined
 
 type TsServerBody = Record<string, unknown> | null
@@ -30,14 +30,18 @@ function unwrapTsResponse(res: unknown): { retryable: boolean; body: TsServerBod
   return { retryable: false, body: res as TsServerBody }
 }
 
-async function pingTsPlugin(): Promise<boolean> {
+async function pingTsPlugin(): Promise<string | undefined> {
   try {
     const res = await vscode.commands.executeCommand('typescript.tsserverRequest', '_edge:ping', {})
     const unwrapped = unwrapTsResponse(res)
 
-    return Boolean(!unwrapped.retryable && unwrapped.body && unwrapped.body.ok === true)
+    if (!unwrapped.retryable && unwrapped.body && unwrapped.body.ok === true) {
+      return typeof unwrapped.body.tsVersion === 'string' ? unwrapped.body.tsVersion : ''
+    }
+
+    return undefined
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -47,7 +51,7 @@ async function pingTsPlugin(): Promise<boolean> {
  * editor tab, so it stays clean with zero save prompt) prompts VS Code's `typescript-language-features`
  * BufferSyncSupport to boot tsserver when a `.edge` file is opened before any `.ts` file.
  */
-function ensureTsPluginLoaded(): Promise<boolean> {
+function ensureTsPluginLoaded(): Promise<string | undefined> {
   if (bootPromise) {
     return bootPromise
   }
@@ -55,8 +59,8 @@ function ensureTsPluginLoaded(): Promise<boolean> {
   bootPromise = (async () => {
     const alive = await pingTsPlugin()
 
-    if (alive) {
-      return true
+    if (alive !== undefined) {
+      return alive
     }
 
     try {
@@ -66,7 +70,7 @@ function ensureTsPluginLoaded(): Promise<boolean> {
     } catch {
       bootPromise = undefined
 
-      return false
+      return undefined
     }
 
     // Wait for tsserver to create its project and load the global plugin
@@ -74,14 +78,14 @@ function ensureTsPluginLoaded(): Promise<boolean> {
       await new Promise((resolve) => setTimeout(resolve, 250))
       const ready = await pingTsPlugin()
 
-      if (ready) {
-        return true
+      if (ready !== undefined) {
+        return ready
       }
     }
 
     bootPromise = undefined
 
-    return false
+    return undefined
   })()
 
   return bootPromise
@@ -105,7 +109,7 @@ async function sendToTsServer(command: string, args: unknown, token?: vscode.Can
       bootPromise = undefined
       const loaded = await ensureTsPluginLoaded()
 
-      if (loaded) {
+      if (loaded !== undefined) {
         const retried = await run()
 
         return retried.body
@@ -122,7 +126,7 @@ async function sendToTsServer(command: string, args: unknown, token?: vscode.Can
       bootPromise = undefined
       const loaded = await ensureTsPluginLoaded()
 
-      if (loaded) {
+      if (loaded !== undefined) {
         try {
           const retried = await run()
 
@@ -137,17 +141,17 @@ async function sendToTsServer(command: string, args: unknown, token?: vscode.Can
   }
 }
 
-async function resolveHybridMode(): Promise<boolean> {
+async function resolveHybridMode(): Promise<{ enabled: boolean; tsVersion?: string }> {
   const configured = vscode.workspace.getConfiguration('edgeLsp').get('hybridMode', true)
 
   if (!configured) {
-    return false
+    return { enabled: false }
   }
 
   const tsExt = vscode.extensions.getExtension('vscode.typescript-language-features')
 
   if (!tsExt) {
-    return false
+    return { enabled: false }
   }
 
   try {
@@ -155,13 +159,15 @@ async function resolveHybridMode(): Promise<boolean> {
       await tsExt.activate()
     }
 
-    return await ensureTsPluginLoaded()
+    const tsVersion = await ensureTsPluginLoaded()
+
+    return tsVersion !== undefined ? { enabled: true, tsVersion } : { enabled: false }
   } catch {
-    return false
+    return { enabled: false }
   }
 }
 
-function createClient(context: vscode.ExtensionContext, hybridMode: boolean) {
+function createClient(context: vscode.ExtensionContext, hybrid: { enabled: boolean; tsVersion?: string }) {
   const module = context.asAbsolutePath('dist/server.cjs')
 
   const serverOptions: ServerOptions = {
@@ -172,11 +178,15 @@ function createClient(context: vscode.ExtensionContext, hybridMode: boolean) {
   const lc = new LanguageClient('edgeLsp', 'Edge LSP', serverOptions, {
     documentSelector: [{ scheme: 'file', language: 'edge' }],
     // plug-ins run code from the project's dependencies: not in Restricted Mode
-    initializationOptions: { trusted: vscode.workspace.isTrusted, hybridMode },
+    initializationOptions: {
+      trusted: vscode.workspace.isTrusted,
+      hybridMode: hybrid.enabled,
+      ...(hybrid.tsVersion && { tsVersion: hybrid.tsVersion }),
+    },
     outputChannelName: 'Edge LSP',
   })
 
-  if (hybridMode) {
+  if (hybrid.enabled) {
     lc.onRequest('tsserver/request', (payload: { command: string; args: unknown }, token) =>
       sendToTsServer(payload.command, payload.args, token),
     )
@@ -191,8 +201,8 @@ async function start(context: vscode.ExtensionContext) {
   }
 
   bootPromise = undefined
-  const hybridMode = await resolveHybridMode()
-  client = createClient(context, hybridMode)
+  const hybrid = await resolveHybridMode()
+  client = createClient(context, hybrid)
   await client.start()
 }
 

@@ -381,22 +381,24 @@ test.group('language server (Hybrid Mode via real tsserver)', (group) => {
 })
 
 test.group('language server (Hybrid Mode edge cases)', () => {
-  test('falls back automatically to Standalone when tsserver plugin does not answer _edge:ping', async ({ assert }) => {
+  test('logs bridge warning cleanly without hanging when a client enables hybridMode without tsserver/request', async ({
+    assert,
+  }) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-volar-fallback-'))
     fs.cpSync(FIXTURE, root, { recursive: true })
-    // Client does NOT register onTsServerRequest (e.g. Neovim/Zed or tsgo)
     const server = await startServer(root, { hybridMode: true })
 
     try {
-      assert.isTrue(server.logs.some((l) => l.includes('falling back to Standalone')))
+      for (let i = 0; i < 20 && !server.logs.some((l) => l.includes('did not answer _edge:ping')); i++) {
+        await new Promise((r) => setTimeout(r, 50))
+      }
+
+      assert.isTrue(server.logs.some((l) => l.includes('did not answer _edge:ping')))
       const file = path.join(root, 'resources/views/counter.edge')
-      const src = fs.readFileSync(file, 'utf8')
       const uri = server.open(file)
+      // Must return cleanly (not hang) even when tsserver/request is unhandled
       const diags = await server.diagnostics(uri)
-      assert.include(
-        diags.map((d) => at(d.range.start)),
-        at(positionOf(src, 'contt')),
-      )
+      assert.isArray(diags)
     } finally {
       await server.stop()
       fs.rmSync(root, { recursive: true, force: true })

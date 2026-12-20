@@ -357,31 +357,18 @@ export function startServer() {
       workspaceRoot = URI.parse(folder).fsPath
     }
 
-    const initOptions = params.initializationOptions as { trusted?: boolean; hybridMode?: boolean } | undefined
+    const initOptions = params.initializationOptions as
+      | { trusted?: boolean; hybridMode?: boolean; tsVersion?: string }
+      | undefined
+
     trusted = initOptions?.trusted !== false
-    let requestedHybrid = initOptions?.hybridMode === true
-
-    if (requestedHybrid) {
-      const ping = await Promise.race([
-        tsserverRequest<{ ok?: boolean; tsVersion?: string }>('_edge:ping', {}),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
-      ])
-
-      if (ping?.ok) {
-        hybridMode = true
-        log(`[edge-lsp] Hybrid Mode (delegating TypeScript ${ping.tsVersion ?? ''} to editor tsserver)`)
-      } else {
-        requestedHybrid = false
-        hybridMode = false
-        log(
-          '[edge-lsp] Hybrid Mode unavailable (tsserver plugin did not respond to _edge:ping), falling back to Standalone',
-        )
-      }
-    }
-
+    hybridMode = initOptions?.hybridMode === true
     const ts = hybridMode ? ownTs : tsFor(workspaceRoot)
 
-    if (!hybridMode) {
+    if (hybridMode) {
+      const ver = initOptions?.tsVersion ? ` ${initOptions.tsVersion}` : ''
+      log(`[edge-lsp] Hybrid Mode (delegating TypeScript${ver} to editor tsserver)`)
+    } else {
       log(`[edge-lsp] TypeScript ${ts.version}`)
     }
 
@@ -557,6 +544,15 @@ export function startServer() {
     server.initialized()
 
     if (hybridMode) {
+      // Verify the tsserver/request bridge after initialized (vscode-languageclient registers request handlers only after initialize)
+      void tsserverRequest<{ ok?: boolean; tsVersion?: string }>('_edge:ping', {}).then((ping) => {
+        if (ping?.ok) {
+          log(`[edge-lsp] Hybrid Mode bridge verified (tsserver ${ping.tsVersion ?? 'ready'})`)
+        } else {
+          log('[edge-lsp] Warning: Hybrid Mode tsserver/request bridge did not answer _edge:ping')
+        }
+      })
+
       server.documents.onDidClose(({ document }) => {
         const uri = URI.parse(document.uri)
 
