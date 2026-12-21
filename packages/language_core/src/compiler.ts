@@ -616,7 +616,95 @@ export function compile(source: string, ctx: CompileContext = {}): CompileResult
     }
   }
 
+  for (const h of header) {
+    if (h.src === undefined) {
+      continue
+    }
+
+    for (const found of codeInTsBlock(h.text)) {
+      diagnostics.push({
+        code: 'E_TS_BLOCK_CODE',
+        message: found.message,
+        start: h.src + found.start,
+        end: h.src + found.end,
+      })
+    }
+  }
+
   return { text, mappings, tokens, repaired, diagnostics, html: blankHtml(source, tokens, off, inTemplate) }
+}
+
+/** Statements of a `{{-- @ts --}}` block that are type definitions, whatever their modifiers. */
+const TYPE_DEFINITIONS = new Set([
+  ts.SyntaxKind.ImportDeclaration,
+  ts.SyntaxKind.InterfaceDeclaration,
+  ts.SyntaxKind.TypeAliasDeclaration,
+  ts.SyntaxKind.ExportDeclaration,
+  ts.SyntaxKind.EmptyStatement,
+])
+
+/** `declare const $props: Props`, `declare function`, `declare module`: ambient, so there is no code to run. */
+function isDeclared(node: ts.Statement) {
+  return ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)
+}
+
+function variableKeyword(node: ts.VariableStatement) {
+  const flags = node.declarationList.flags
+
+  if (flags & ts.NodeFlags.Const) {
+    return 'const'
+  }
+
+  return flags & ts.NodeFlags.Let ? 'let' : 'var'
+}
+
+/** What to call a statement that is code, in the message. */
+function describeCode(node: ts.Statement) {
+  if (ts.isVariableStatement(node)) {
+    return `"${variableKeyword(node)}"`
+  }
+
+  if (ts.isFunctionDeclaration(node)) {
+    return 'A function'
+  }
+
+  if (ts.isClassDeclaration(node)) {
+    return 'A class'
+  }
+
+  if (ts.isEnumDeclaration(node)) {
+    return 'An enum'
+  }
+
+  if (ts.isModuleDeclaration(node)) {
+    return 'A namespace'
+  }
+
+  return ts.isExpressionStatement(node) ? 'An expression' : 'A statement'
+}
+
+/**
+ * What a `{{-- @ts --}}` block may hold: type definitions, so the imports they need, `interface`, `type` and `declare`.
+ * The block is not a place for code: it is copied as is into the generated module of the view, and a `const` there
+ * would be code of the template that nothing runs. Returns every statement that is not a type definition.
+ */
+function codeInTsBlock(text: string): { start: number; end: number; message: string }[] {
+  const sf = ts.createSourceFile('ts_block.ts', text, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TS)
+  const found: { start: number; end: number; message: string }[] = []
+
+  for (const node of sf.statements) {
+    if (TYPE_DEFINITIONS.has(node.kind) || isDeclared(node)) {
+      continue
+    }
+
+    found.push({
+      start: node.getStart(sf),
+      end: node.getEnd(),
+      message: `${describeCode(node)} does not belong in a @ts block, which only holds type definitions: use interface, type, import or declare`,
+    })
+  }
+
+  return found
 }
 
 /**
