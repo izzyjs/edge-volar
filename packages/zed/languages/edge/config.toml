@@ -1,0 +1,19 @@
+name = "Edge"
+grammar = "edge"
+path_suffixes = ["edge"]
+block_comment = { start = "{{-- ", prefix = "", end = " --}}", tab_size = 0 }
+autoclose_before = ";:.,=}])>\"' \n"
+brackets = [
+  { start = "{{--", end = "--}}", close = true, newline = false, not_in = ["comment"] },
+  { start = "{{{", end = "}}}", close = true, newline = false, not_in = ["comment"] },
+  { start = "{{", end = "}}", close = true, newline = false, not_in = ["comment"] },
+  { start = "{", end = "}", close = true, newline = true },
+  { start = "(", end = ")", close = true, newline = false },
+  { start = "[", end = "]", close = true, newline = true },
+  { start = "\"", end = "\"", close = true, newline = false, not_in = ["comment"] },
+  { start = "'", end = "'", close = true, newline = false, not_in = ["comment"] },
+  { start = "<", end = ">", close = false, newline = true, not_in = ["comment"] },
+]
+tab_size = 2
+word_characters = ["-", "_"]
+prettier_parser_name = "html"
