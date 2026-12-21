@@ -1,7 +1,7 @@
 {
   "name": "vscode-edge-volar",
   "displayName": "Edge (Volar)",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "description": "Edge templates with TypeScript: types, completion, hover, go-to and diagnostics, extensible by plug-ins.",
   "categories": [
@@ -40,7 +40,7 @@
   "devDependencies": {
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^4.1.1",
-    "edge-volar-lsp": "^0.5.1",
+    "edge-volar-lsp": "^0.6.0",
     "esbuild": "^0.24.0",
     "ovsx": "^1.5.0",
     "vscode-languageclient": "^9.0.1",

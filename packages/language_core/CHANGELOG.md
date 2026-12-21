@@ -1,5 +1,11 @@
 # edge-volar
 
+## 0.6.0
+
+### Minor Changes
+
+- [#27](https://github.com/izzyjs/edge-volar/pull/27) [`db10b32`](https://github.com/izzyjs/edge-volar/commit/db10b322d47cfa54dd8b57f7980d55903bc61736) Thanks [@lncitador](https://github.com/lncitador)! - A `{{-- @ts --}}` block holds type definitions only: `import`, `interface`, `type`, `export type {}` and `declare` (so `declare const $props: Props` stays). A `const`, `let`, `var`, function, class, enum, namespace or expression in it is now an error on that statement, since the block is copied as is into the generated module of the view and is not code that runs.
+
 ## 0.5.1
 
 ## 0.5.0
