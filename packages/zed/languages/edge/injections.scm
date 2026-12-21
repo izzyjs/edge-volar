@@ -13,3 +13,7 @@
 
 ((tag_arguments) @injection.content
   (#set! injection.language "typescript"))
+
+; The TypeScript of a `{{-- @ts ... --}}` block.
+((ts_code) @injection.content
+  (#set! injection.language "typescript"))

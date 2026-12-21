@@ -1,5 +1,13 @@
 (comment) @comment
 
+; {{-- @ts ... --}}: the delimiters are comment, `@ts` is the marker, the code inside is TypeScript
+(ts_comment_open) @comment
+
+(ts_marker) @keyword
+
+(ts_comment
+  "--}}" @comment)
+
 [
   "{{"
   "}}"

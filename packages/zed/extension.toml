@@ -8,7 +8,7 @@ repository = "https://github.com/izzyjs/edge-volar"
 
 [grammars.edge]
 repository = "https://github.com/izzyjs/edge-volar"
-rev = "0d69745bb904b408ec6e0d1f1dac7cd126afac8d"
+rev = "4e6e4e0e881689dedb2d005d2fdd92cc4b72a56d"
 path = "packages/tree-sitter"
 
 [language_servers.edge-volar]
