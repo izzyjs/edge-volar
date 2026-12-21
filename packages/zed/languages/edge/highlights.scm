@@ -7,13 +7,11 @@
   "}}}"
 ] @punctuation.special
 
-; @if, @end, @each, @include ...
-((tag_name) @keyword
-  (#match? @keyword "^@!?[a-zA-Z_][a-zA-Z0-9_]*$"))
+; @if, @each, @include, @end ...
+(tag_name) @keyword
 
-; component tags: @ui.button, @!layouts.app
-((tag_name) @function
-  (#match? @function "^@!?[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)+$"))
+; @ui.button, @!layouts.app ...
+(component_name) @function
 
 (tag
   [
