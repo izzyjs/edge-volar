@@ -1,7 +1,7 @@
 local M = {}
 
 -- The commit of izzyjs/edge-volar that nvim-treesitter compiles the parser from.
-M.parser_revision = '4e6e4e0e881689dedb2d005d2fdd92cc4b72a56d'
+M.parser_revision = '6c3f39c43861a7e25ae54d88d77150cfdfcb70c8'
 
 M.defaults = {
   -- Register the `edge` parser with nvim-treesitter.
