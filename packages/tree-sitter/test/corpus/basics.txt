@@ -80,11 +80,11 @@ component tags
 (template
   (content)
   (tag
-    (tag_name)
+    (component_name)
     (tag_arguments))
   (content)
   (tag
-    (tag_name)
+    (component_name)
     (tag_arguments))
   (content)
   (tag

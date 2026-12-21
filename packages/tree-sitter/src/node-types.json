@@ -43,6 +43,10 @@
       "required": true,
       "types": [
         {
+          "type": "component_name",
+          "named": true
+        },
+        {
           "type": "tag_arguments",
           "named": true
         },
@@ -95,6 +99,10 @@
   },
   {
     "type": "comment",
+    "named": true
+  },
+  {
+    "type": "component_name",
     "named": true
   },
   {
