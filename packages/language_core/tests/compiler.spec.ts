@@ -93,3 +93,54 @@ test.group('compile: plug-in directives', () => {
     assert.notInclude(gen.text, '__methods')
   })
 })
+
+test.group('@ts block', () => {
+  const block = (code: string) => `{{-- @ts\n${code}\n--}}\n<p>{{ title }}</p>\n`
+  const codeErrors = (source: string) => compile(source).diagnostics.filter((d) => d.code === 'E_TS_BLOCK_CODE')
+
+  test('accepts type definitions, imports and declare', ({ assert }) => {
+    const sources = [
+      "  import type { Post } from '#models/post'\n  import { User } from '#models/user'\n  export interface Props { post: Post; user: User }",
+      '  export type Props = { failed: true; rows: null } | { failed: false; rows: string[] }',
+      '  interface Row { id: number }\n  export type { Row }\n  export interface Props { rows: Row[] }',
+      '  export interface Props { title: string }\n  declare const $props: Props',
+      '  declare function format(value: string): string\n  declare module "x" { export const y: number }',
+      '  export interface Props { title: string };',
+    ]
+
+    for (const code of sources) {
+      assert.deepEqual(codeErrors(block(code)), [], code)
+    }
+  })
+
+  test('rejects const, let, var, functions, classes, enums and expressions', ({ assert }) => {
+    const cases: [string, string][] = [
+      ['const total = 1', '"const"'],
+      ['let total = 1', '"let"'],
+      ['var total = 1', '"var"'],
+      ['export const total = 1', '"const"'],
+      ['function format() { return 1 }', 'A function'],
+      ['class Row {}', 'A class'],
+      ['enum Kind { A }', 'An enum'],
+      ['console.log(1)', 'An expression'],
+    ]
+
+    for (const [code, what] of cases) {
+      const errors = codeErrors(block(`  export interface Props { title: string }\n  ${code}`))
+
+      assert.lengthOf(errors, 1, code)
+      assert.include(errors[0].message, `${what} does not belong in a @ts block`, code)
+    }
+  })
+
+  test('marks the statement in the template, not the block', ({ assert }) => {
+    const source = block('  export interface Props { title: string }\n  const total = 1')
+    const [error] = codeErrors(source)
+
+    assert.equal(source.slice(error.start, error.end), 'const total = 1')
+  })
+
+  test('only a @ts comment is checked', ({ assert }) => {
+    assert.deepEqual(codeErrors('{{-- const total = 1 --}}\n{{-- @tsx const total = 1 --}}\n'), [])
+  })
+})
