@@ -1,0 +1,16 @@
+id = "edge-volar"
+name = "Edge Volar"
+version = "0.1.0"
+schema_version = 1
+authors = ["izzyjs"]
+description = "Edge templates: syntax highlighting plus the Edge Volar language server, with TypeScript diagnostics, completion, hover and go-to-definition."
+repository = "https://github.com/izzyjs/edge-volar"
+
+[grammars.edge]
+repository = "https://github.com/izzyjs/edge-volar"
+rev = "0169bf810d2578da79eb1a0f9bae57c1a5232bcf"
+path = "packages/tree-sitter"
+
+[language_servers.edge-volar]
+name = "Edge Volar"
+languages = ["Edge"]
