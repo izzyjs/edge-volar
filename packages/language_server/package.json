@@ -1,6 +1,6 @@
 {
   "name": "edge-volar-lsp",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Language server for Edge templates, built on Volar: types, completion, hover, go-to and diagnostics",
   "keywords": [
     "edge",
@@ -45,7 +45,7 @@
   "dependencies": {
     "@volar/language-server": "^2.4.34",
     "@volar/language-service": "^2.4.34",
-    "edge-volar": "^0.5.1",
+    "edge-volar": "^0.6.0",
     "typescript": "^5.9.3",
     "volar-service-html": "^0.0.72",
     "volar-service-typescript": "^0.0.72",
