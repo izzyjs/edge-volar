@@ -5,3 +5,4 @@ end
 vim.g.loaded_edge_volar = true
 
 require('edge-volar').register_parser()
+require('edge-volar.highlights').setup()

@@ -6,6 +6,9 @@ M.parser_revision = '4e6e4e0e881689dedb2d005d2fdd92cc4b72a56d'
 M.defaults = {
   -- Register the `edge` parser with nvim-treesitter.
   treesitter = true,
+  -- Give the Edge tags (`@if`, `@end`, `@ui.button`...) a colour of their own, picked from the colour scheme.
+  -- Set to false to leave `@tag.edge` to the scheme, or define it yourself.
+  highlights = true,
   -- Enable the language server. Set to false to configure it yourself.
   lsp = true,
   -- Overrides for the language server config (`vim.lsp.config('edge_volar', ...)`), for example `settings`.
@@ -78,6 +81,12 @@ function M.setup(opts)
 
   if M.options.treesitter then
     M.register_parser()
+  end
+
+  if M.options.highlights then
+    require('edge-volar.highlights').setup()
+  else
+    require('edge-volar.highlights').disable()
   end
 
   if M.options.lsp then

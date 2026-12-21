@@ -45,6 +45,7 @@ npm i -g edge-volar-lsp
 ```lua
 require('edge-volar').setup({
   treesitter = true, -- register the `edge` parser with nvim-treesitter
+  highlights = true, -- a colour of its own for the Edge tags, see below
   lsp = true, -- vim.lsp.enable('edge_volar')
   config = {}, -- passed to vim.lsp.config('edge_volar', ...)
   cmd = nil, -- full command of the server, for example { 'edge-volar-lsp', '--stdio' }
@@ -60,6 +61,27 @@ server on yourself with `vim.lsp.enable('edge_volar')`.
 2. `node_modules/.bin/edge-volar-lsp` of the project (the folder with `tsconfig.json`).
 3. `edge-volar-lsp` on your `PATH`.
 4. Mason's `bin` folder.
+
+## Colour of the Edge tags
+
+The Edge tags (`@if`, `@end`, `@ui.button`, the `@ts` of a props block) are the `@tag.edge` capture. A colour scheme
+does not know that name and falls back to `@tag`, which many schemes paint like the HTML elements. So the plugin gives
+`@tag.edge` a colour of its own, picked from the scheme: among the colours of the usual groups (`Special`, `Constant`,
+`Type`...), the one furthest from the colours of HTML tags, functions, keywords and strings. It is chosen again
+every time you change the colour scheme.
+
+To choose the colour yourself, define the group in a `ColorScheme` autocmd, like any other highlight; the plugin
+leaves it alone:
+
+```lua
+vim.api.nvim_create_autocmd('ColorScheme', {
+  callback = function()
+    vim.api.nvim_set_hl(0, '@tag.edge', { fg = '#ff9e64', bold = true })
+  end,
+})
+```
+
+Or turn the automatic colour off with `highlights = false`: `@tag.edge` then follows `@tag`.
 
 ## What you get
 

@@ -28,6 +28,22 @@ Resolved in this order:
 2. An `edge-volar-lsp` found on your `PATH` (`npm i -g edge-volar-lsp`).
 3. The copy the extension installs from npm.
 
+## Colour of the Edge tags
+
+The Edge tags (`@if`, `@end`, `@ui.button`...) are the `tag.edge` syntax name, which Zed colours like `tag` (the HTML
+elements) unless your theme says otherwise. An extension cannot ship colours, so to give them a colour of their own, add
+it to your settings:
+
+```json
+{
+  "theme_overrides": {
+    "One Dark": { "syntax": { "tag.edge": { "color": "#e5a45d" } } }
+  }
+}
+```
+
+Replace `One Dark` with the name of your theme.
+
 ## Grammar
 
 Highlighting comes from [`packages/tree-sitter`](../tree-sitter): the grammar only knows the Edge constructs
