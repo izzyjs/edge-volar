@@ -30,7 +30,8 @@ module.exports = grammar({
     // @if(cond), @end, @!ui.button({ ... }), @ui.dropdown.item(...)
     tag: ($) => seq($.tag_name, optional(seq(token.immediate('('), optional($.tag_arguments), ')'))),
 
-    tag_name: () => token(seq('@', optional('!'), /[a-zA-Z_][a-zA-Z0-9_]*/, repeat(seq('.', /[a-zA-Z_][a-zA-Z0-9_]*/)))),
+    tag_name: () =>
+      token(seq('@', optional('!'), /[a-zA-Z_][a-zA-Z0-9_]*/, repeat(seq('.', /[a-zA-Z_][a-zA-Z0-9_]*/)))),
 
     // A `{` that does not open `{{`, e.g. in `{@if` or at the very end.
     _lone_brace: () => token(prec(-2, '{')),

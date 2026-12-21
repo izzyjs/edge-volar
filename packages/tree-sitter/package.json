@@ -3,19 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "description": "Tree-sitter grammar for Edge templates",
+  "keywords": [
+    "adonisjs",
+    "edge",
+    "edgejs",
+    "parser",
+    "tree-sitter"
+  ],
   "license": "MIT",
-  "type": "commonjs",
-  "main": "grammar.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/izzyjs/edge-volar.git",
+    "directory": "packages/tree-sitter"
+  },
   "files": [
     "grammar.js",
     "tree-sitter.json",
     "queries/*",
     "src/**"
   ],
-  "keywords": ["tree-sitter", "edge", "edgejs", "adonisjs", "parser"],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/izzyjs/edge-volar.git",
-    "directory": "packages/tree-sitter"
-  }
+  "type": "commonjs",
+  "main": "grammar.js"
 }
