@@ -11,12 +11,19 @@ module.exports = grammar({
   // Whitespace is significant: it belongs to `content` and to the expressions.
   extras: () => [],
 
-  externals: ($) => [$.expression, $.raw_expression, $.tag_arguments],
+  externals: ($) => [$.expression, $.raw_expression, $.tag_arguments, $.ts_comment_open, $.ts_code],
 
   rules: {
     template: ($) => repeat($._node),
 
-    _node: ($) => choice($.comment, $.raw_output, $.output, $.tag, $.content, alias($._lone_brace, $.content)),
+    _node: ($) =>
+      choice($.ts_comment, $.comment, $.raw_output, $.output, $.tag, $.content, alias($._lone_brace, $.content)),
+
+    // {{-- @ts export interface Props { ... } --}}: the typed props of a template. `ts_comment_open` is only the
+    // `{{--`; the scanner returns it when `@ts` follows. `ts_code` is the TypeScript up to the closing `--}}`.
+    ts_comment: ($) => seq($.ts_comment_open, $.ts_marker, optional($.ts_code), '--}}'),
+
+    ts_marker: () => token(/\s*@ts/),
 
     // {{-- ... --}}
     comment: () => token(seq('{{--', /([^-]|-[^-]|--[^}])*/, '--}}')),

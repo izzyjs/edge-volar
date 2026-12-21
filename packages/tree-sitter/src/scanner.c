@@ -13,6 +13,8 @@ enum TokenType {
   EXPRESSION,
   RAW_EXPRESSION,
   TAG_ARGUMENTS,
+  TS_COMMENT_OPEN,
+  TS_CODE,
 };
 
 void *tree_sitter_edge_external_scanner_create(void) { return NULL; }
@@ -169,9 +171,67 @@ static bool scan_balanced(TSLexer *lexer, int closer) {
   return any;
 }
 
+
+static bool is_space(int32_t c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+
+/* `{{--` followed by `@ts` and a whitespace: the token is only the `{{--`. Anything else is a plain comment. */
+static bool scan_ts_comment_open(TSLexer *lexer) {
+  const char *open = "{{--";
+  for (int i = 0; i < 4; i++) {
+    if (lexer->lookahead != open[i]) return false;
+    advance(lexer);
+  }
+  lexer->mark_end(lexer);
+  while (is_space(lexer->lookahead)) advance(lexer);
+  if (lexer->lookahead != '@') return false;
+  advance(lexer);
+  if (lexer->lookahead != 't') return false;
+  advance(lexer);
+  if (lexer->lookahead != 's') return false;
+  advance(lexer);
+  return is_space(lexer->lookahead);
+}
+
+/* The code of a `@ts` block: everything up to the closing `--}}`, which is not part of the token. */
+static bool scan_ts_code(TSLexer *lexer) {
+  bool any = false;
+  lexer->mark_end(lexer);
+
+  while (!lexer->eof(lexer)) {
+    if (lexer->lookahead == '-') {
+      lexer->mark_end(lexer);
+      advance(lexer);
+      if (lexer->lookahead == '-') {
+        advance(lexer);
+        if (lexer->lookahead == '}') {
+          advance(lexer);
+          if (lexer->lookahead == '}') return any;
+        }
+      }
+      any = true;
+      lexer->mark_end(lexer);
+      continue;
+    }
+    advance(lexer);
+    any = true;
+    lexer->mark_end(lexer);
+  }
+
+  return any;
+}
+
 bool tree_sitter_edge_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
   (void)payload;
 
+  if (valid_symbols[TS_CODE]) {
+    lexer->result_symbol = TS_CODE;
+    return scan_ts_code(lexer);
+  }
+  if (valid_symbols[TS_COMMENT_OPEN] && lexer->lookahead == '{') {
+    lexer->result_symbol = TS_COMMENT_OPEN;
+    if (scan_ts_comment_open(lexer)) return true;
+    return false;
+  }
   if (valid_symbols[EXPRESSION]) {
     lexer->result_symbol = EXPRESSION;
     return scan_balanced(lexer, 2);

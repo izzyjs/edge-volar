@@ -116,3 +116,40 @@ regular expression literal in arguments
     (tag_name)
     (tag_arguments))
   (content))
+
+================================================================================
+@ts block with the props of the template
+================================================================================
+
+{{-- @ts
+  export interface Props { post: { title: string } }
+--}}
+<h1>{{ post.title }}</h1>
+
+--------------------------------------------------------------------------------
+
+(template
+  (content)
+  (ts_comment
+    (ts_comment_open)
+    (ts_marker)
+    (ts_code))
+  (content)
+  (output
+    (expression))
+  (content))
+
+================================================================================
+a comment that only mentions @ts is a plain comment
+================================================================================
+
+{{-- the @ts block is below --}} {{-- @tsx not it --}}
+
+--------------------------------------------------------------------------------
+
+(template
+  (content)
+  (comment)
+  (content)
+  (comment)
+  (content))

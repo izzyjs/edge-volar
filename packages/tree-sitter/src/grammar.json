@@ -14,6 +14,10 @@
       "members": [
         {
           "type": "SYMBOL",
+          "name": "ts_comment"
+        },
+        {
+          "type": "SYMBOL",
           "name": "comment"
         },
         {
@@ -42,6 +46,42 @@
           "value": "content"
         }
       ]
+    },
+    "ts_comment": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "ts_comment_open"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "ts_marker"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "ts_code"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": "--}}"
+        }
+      ]
+    },
+    "ts_marker": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PATTERN",
+        "value": "\\s*@ts"
+      }
     },
     "comment": {
       "type": "TOKEN",
@@ -325,6 +365,14 @@
     {
       "type": "SYMBOL",
       "name": "tag_arguments"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "ts_comment_open"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "ts_code"
     }
   ],
   "inline": [],
