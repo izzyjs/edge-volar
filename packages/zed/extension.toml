@@ -1,5 +1,5 @@
 id = "edge-volar"
-name = "Edge Volar"
+name = "Edge (Volar)"
 version = "0.1.0"
 schema_version = 1
 authors = ["izzyjs"]
@@ -12,5 +12,5 @@ rev = "6c3f39c43861a7e25ae54d88d77150cfdfcb70c8"
 path = "packages/tree-sitter"
 
 [language_servers.edge-volar]
-name = "Edge Volar"
-languages = ["Edge"]
+name = "Edge (Volar)"
+languages = ["Edge (Volar)"]

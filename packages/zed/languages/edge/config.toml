@@ -1,4 +1,4 @@
-name = "Edge"
+name = "Edge (Volar)"
 grammar = "edge"
 path_suffixes = ["edge"]
 block_comment = { start = "{{-- ", prefix = "", end = " --}}", tab_size = 0 }

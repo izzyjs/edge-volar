@@ -1,4 +1,4 @@
-# Edge Volar for Zed
+# Edge (Volar) for Zed
 
 Edge (`.edge`) templates in [Zed](https://zed.dev): syntax highlighting, and the
 [Edge Volar](https://github.com/izzyjs/edge-volar) language server for TypeScript diagnostics, completion, hover and
@@ -6,7 +6,7 @@ go-to-definition, including what AdonisJS, Livewire and Izzy UI add to templates
 
 ## Install
 
-Open the extensions panel (`zed: extensions`), search for **Edge Volar** and install it. That is all: the extension
+Open the extensions panel (`zed: extensions`), search for **Edge (Volar)** and install it. That is all: the extension
 installs `edge-volar-lsp` from npm into its own folder and runs it with the Node.js that Zed ships.
 
 ## Language server
