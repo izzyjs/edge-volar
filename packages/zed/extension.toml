@@ -14,3 +14,6 @@ path = "packages/tree-sitter"
 [language_servers.edge-volar]
 name = "Edge (Volar)"
 languages = ["Edge (Volar)"]
+
+[language_servers.edge-volar.language_ids]
+"Edge (Volar)" = "edge"
