@@ -43,8 +43,8 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@volar/language-server": "^2.4.34",
-    "@volar/language-service": "^2.4.34",
+    "@volar/language-server": "~2.4.34",
+    "@volar/language-service": "~2.4.34",
     "edge-volar": "^0.6.0",
     "typescript": "^5.9.3",
     "volar-service-html": "^0.0.72",
