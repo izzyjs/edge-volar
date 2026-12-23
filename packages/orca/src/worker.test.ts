@@ -1,4 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { setClipboardWriterForTest } from './clipboard.ts'
 import * as main from './worker.ts'
 import type { EdgeLspSession } from './lsp_client.ts'
 import type { EdgeDiagnostic } from './protocol.ts'
@@ -114,6 +115,22 @@ test('checks workspace templates, updates status bar, and opens files in editor'
       path: 'resources/views/home.edge',
     })
 
+    const copiedTexts: string[] = []
+    setClipboardWriterForTest(async (text) => {
+      copiedTexts.push(text)
+
+      return true
+    })
+
+    const copyResult = await worker.request('diagnostics.copyMarkdown', {
+      diagnostics: [fakeDiag],
+    })
+
+    assert.equal(copyResult.copied, true)
+    assert.equal(copiedTexts.length, 1)
+    assert.ok(copyResult.markdown.includes('`resources/views/home.edge:3:5`'))
+    assert.ok(copyResult.markdown.includes("Property 'titel' does not exist on type 'Post'."))
+
     const cmdSummary = await worker.command('edgeLsp.checkWorkspace')
     assert.equal(cmdSummary, 'Edge (Volar): checked 1 template(s) — 1 error(s), 0 warning(s).')
 
@@ -131,6 +148,7 @@ test('checks workspace templates, updates status bar, and opens files in editor'
     assert.equal(fakeSession.stopped, true)
   } finally {
     main.setSessionFactoryForTest(null)
+    setClipboardWriterForTest(null)
   }
 })
 

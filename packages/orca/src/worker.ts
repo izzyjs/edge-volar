@@ -2,7 +2,9 @@
 // bar, checks `.edge` files on save, and serves live diagnostics to the sidebar panel.
 import fs from 'node:fs'
 import path from 'node:path'
+import { copyToClipboard } from './clipboard.ts'
 import { startEdgeLspSession, type EdgeLspSession, type StartSessionOptions } from './lsp_client.ts'
+import { formatDiagnosticsMarkdown } from './markdown.ts'
 import type { DiagnosticsSnapshot, EdgeDiagnostic } from './protocol.ts'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 
@@ -532,6 +534,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     await orca.host.call('editor.open', { workspaceId, path: file })
 
     return { opened: true }
+  })
+
+  orca.panels.handle('diagnostics.copyMarkdown', async ({ diagnostics }) => {
+    const rootDir = currentSnapshot?.workspacePath ?? (await resolveFocusedWorkspace(orca))?.path ?? null
+    const workspaceName = currentSnapshot?.workspaceName ?? null
+    const markdown = formatDiagnosticsMarkdown(diagnostics, { rootDir, workspaceName })
+    const copied = await copyToClipboard(markdown)
+
+    return { copied, markdown }
   })
 
   orca.panels.handle('server.restart', async () => {

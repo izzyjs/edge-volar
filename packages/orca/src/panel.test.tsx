@@ -42,6 +42,7 @@ const sampleWithIssues: DiagnosticsSnapshot = {
 
 test('renders diagnostics, filters by query and severity, and opens files on click', async () => {
   const opened: string[] = []
+  const copiedBatches: number[] = []
   let checkCount = 0
 
   const host = mockHost({
@@ -57,6 +58,11 @@ test('renders diagnostics, filters by query and severity, and opens files on cli
 
         return { opened: true }
       },
+      'diagnostics.copyMarkdown': ({ diagnostics }) => {
+        copiedBatches.push(diagnostics.length)
+
+        return { copied: true, markdown: 'copied-md' }
+      },
       'server.restart': () => sampleWithIssues,
     },
   })
@@ -67,9 +73,15 @@ test('renders diagnostics, filters by query and severity, and opens files on cli
   assert.ok(view.find({ label: 'resources/views/home.edge:4:9' }))
   assert.ok(view.find({ label: 'resources/views/about.edge:2:3' }))
 
-  // Clicking a diagnostic opens that file in Orca's editor
-  await view.press({ label: 'resources/views/home.edge:4:9' })
+  // Clicking Open opens that file in Orca's editor
+  await view.press({ testId: 'open-d-1' })
   assert.deepEqual(opened, ['resources/views/home.edge'])
+
+  // Copying a single diagnostic and copying all visible diagnostics as Markdown
+  await view.press({ testId: 'copy-d-1' })
+  assert.equal(view.find({ testId: 'copy-d-1' })?.text, 'Copied')
+  await view.press({ label: 'Copy all as Markdown' })
+  assert.deepEqual(copiedBatches, [1, 2])
 
   // Filtering by severity hides warnings
   await view.select({ label: 'Severity' }, 'error')

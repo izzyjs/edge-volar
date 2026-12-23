@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Callout,
+  CodeView,
   derived,
   EmptyState,
   Heading,
@@ -32,8 +33,12 @@ const MAX_VISIBLE_ITEMS = 150
 const snapshotAtom = atom<DiagnosticsSnapshot | null>(null)
 const busyAtom = atom(false)
 const requestErrorAtom = atom<string | null>(null)
+const copiedKeyAtom = atom<string | null>(null)
+const fallbackMarkdownAtom = atom<string | null>(null)
 const queryAtom = atom('edge-filter-query', '', { persist: 'plugin' })
 const severityAtom = atom<SeverityFilter>('edge-filter-severity', 'all', { persist: 'plugin' })
+
+let copiedResetTimer: ReturnType<typeof setTimeout> | null = null
 
 const filteredDiagnostics = derived<EdgeDiagnostic[]>(() => {
   const snap = read(snapshotAtom)
@@ -90,6 +95,40 @@ async function runCheck(forceRestart = false): Promise<void> {
 async function openFile(file: string): Promise<void> {
   try {
     await plugin.request('diagnostics.openFile', { file })
+  } catch (err) {
+    set(requestErrorAtom, err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function copyAsMarkdown(diagnostics: EdgeDiagnostic[], key: string): Promise<void> {
+  if (diagnostics.length === 0) {
+    return
+  }
+
+  set(requestErrorAtom, null)
+
+  try {
+    const result = await plugin.request('diagnostics.copyMarkdown', { diagnostics })
+
+    if (result.copied) {
+      set(fallbackMarkdownAtom, null)
+      set(copiedKeyAtom, key)
+
+      if (copiedResetTimer) {
+        clearTimeout(copiedResetTimer)
+      }
+
+      copiedResetTimer = setTimeout(() => {
+        copiedResetTimer = null
+
+        if (read(copiedKeyAtom) === key) {
+          set(copiedKeyAtom, null)
+        }
+      }, 2_000)
+    } else {
+      set(copiedKeyAtom, null)
+      set(fallbackMarkdownAtom, result.markdown)
+    }
   } catch (err) {
     set(requestErrorAtom, err instanceof Error ? err.message : String(err))
   }
@@ -163,6 +202,14 @@ export function setup(ctx: PanelContext): void {
     plugin.on('diagnostics.updated', (next) => {
       set(snapshotAtom, next)
     }),
+    {
+      dispose() {
+        if (copiedResetTimer) {
+          clearTimeout(copiedResetTimer)
+          copiedResetTimer = null
+        }
+      },
+    },
   )
 
   void plugin
@@ -181,12 +228,14 @@ function renderBody({
   query,
   severity,
   items,
+  copiedKey,
 }: {
   snap: DiagnosticsSnapshot | null
   isChecking: boolean
   query: string
   severity: SeverityFilter
   items: EdgeDiagnostic[]
+  copiedKey: string | null
 }) {
   if (snap === null) {
     return (
@@ -308,11 +357,35 @@ function renderBody({
               icon={iconForSeverity(item.severity)}
               title={`${item.file}:${item.line}:${item.column}`}
               description={item.message}
-              onPress={() => void openFile(item.file)}
             >
-              <Row gap="xs" align="center">
-                <Badge tone={toneForSeverity(item.severity)}>{item.severity}</Badge>
-                {item.code ? <Badge tone="neutral">{item.code}</Badge> : null}
+              <Row gap="xs" align="center" justify="between" wrap>
+                <Row gap="xs" align="center">
+                  <Badge tone={toneForSeverity(item.severity)}>{item.severity}</Badge>
+                  {item.code ? <Badge tone="neutral">{item.code}</Badge> : null}
+                </Row>
+                <Row gap="xs" align="center">
+                  <Button
+                    key={`open-${item.id}`}
+                    variant="ghost"
+                    size="xs"
+                    icon="file"
+                    tooltip={`Open ${item.file} in editor`}
+                    onPress={() => void openFile(item.file)}
+                  >
+                    Open
+                  </Button>
+                  <Button
+                    key={`copy-${item.id}`}
+                    variant="ghost"
+                    size="xs"
+                    icon={copiedKey === item.id ? 'check' : 'copy'}
+                    tone={copiedKey === item.id ? 'success' : 'neutral'}
+                    tooltip="Copy error and code snippet as Markdown for an agent"
+                    onPress={() => void copyAsMarkdown([item], item.id)}
+                  >
+                    {copiedKey === item.id ? 'Copied' : 'Copy MD'}
+                  </Button>
+                </Row>
               </Row>
             </ListItem>
           ))}
@@ -332,6 +405,8 @@ export default function Panel() {
   const snap = read(snapshotAtom)
   const busy = read(busyAtom)
   const requestError = read(requestErrorAtom)
+  const copiedKey = read(copiedKeyAtom)
+  const fallbackMarkdown = read(fallbackMarkdownAtom)
   const query = read(queryAtom)
   const severity = read(severityAtom)
   const items = read(filteredDiagnostics)
@@ -346,6 +421,17 @@ export default function Panel() {
           <Badge tone={badge.tone}>{badge.label}</Badge>
         </Row>
         <Row gap="xs" align="center">
+          {items.length > 0 ? (
+            <IconButton
+              icon={copiedKey === 'all' ? 'check' : 'copy'}
+              tone={copiedKey === 'all' ? 'success' : 'neutral'}
+              label="Copy all as Markdown"
+              tooltip="Copy all visible diagnostics as Markdown for an agent"
+              variant="ghost"
+              size="sm"
+              onPress={() => void copyAsMarkdown(items, 'all')}
+            />
+          ) : null}
           <IconButton
             icon="refresh"
             label="Check workspace"
@@ -373,7 +459,21 @@ export default function Panel() {
         </Callout>
       ) : null}
 
-      {renderBody({ snap, isChecking, query, severity, items })}
+      {fallbackMarkdown ? (
+        <Stack gap="xs">
+          <Row justify="between" align="center">
+            <Text size="xs" weight="semibold">
+              Markdown report (clipboard unavailable)
+            </Text>
+            <Button variant="ghost" size="xs" onPress={() => set(fallbackMarkdownAtom, null)}>
+              Close
+            </Button>
+          </Row>
+          <CodeView code={fallbackMarkdown} language="markdown" maxHeight="sm" wrap />
+        </Stack>
+      ) : null}
+
+      {renderBody({ snap, isChecking, query, severity, items, copiedKey })}
 
       {snap && (snap.workspaceName || snap.checkedAt) ? (
         <Stack gap="xs">

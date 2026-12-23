@@ -43,6 +43,11 @@ declare module 'orca' {
     'diagnostics.check': { input: { forceRestart?: boolean }; output: DiagnosticsSnapshot }
     /** Opens a workspace-relative `.edge` file in Orca's editor. */
     'diagnostics.openFile': { input: { file: string }; output: { opened: boolean } }
+    /** Formats one or more diagnostics as Markdown (with code context) and copies to clipboard. */
+    'diagnostics.copyMarkdown': {
+      input: { diagnostics: EdgeDiagnostic[] }
+      output: { copied: boolean; markdown: string }
+    }
     /** Restarts the Edge (Volar) language server and re-checks the focused workspace. */
     'server.restart': { output: DiagnosticsSnapshot }
   }

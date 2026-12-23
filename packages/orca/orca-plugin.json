@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "edge-volar",
   "name": "Edge (Volar)",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Edge templates with TypeScript in Orca: syntax highlighting, language configuration, and live Volar diagnostics.",
   "license": "MIT",
   "homepage": "https://github.com/izzyjs/edge-volar",
