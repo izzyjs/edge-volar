@@ -13,9 +13,9 @@ export async function buildOrcaPlugin(): Promise<void> {
 
   fs.mkdirSync(new URL('dist/', root), { recursive: true })
 
-  // Reuse the single source of truth for Edge syntax grammar, language config and icon from packages/vscode
-  fs.copyFileSync(new URL('syntaxes/edge.tmLanguage.json', vscodeDir), new URL('syntaxes/edge.tmLanguage.json', root))
-
+  // Keep shared icon and language configuration synced from packages/vscode.
+  // syntaxes/edge.tmLanguage.json is maintained directly in packages/orca so it is self-contained
+  // (Orca's TextMate engine resolves external scopes like text.html.basic / source.ts to plain text).
   fs.copyFileSync(new URL('icon.png', vscodeDir), new URL('icon.png', root))
 
   // Orca's SyntaxContribution validator requires every `surroundingPairs` entry to be an `{ open, close }` object

@@ -1,6 +1,6 @@
 {
   "name": "orca-edge-volar",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Orca plugin for Edge templates with TypeScript: syntax highlighting, language configuration, and live Volar diagnostics.",
   "license": "MIT",
