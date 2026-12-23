@@ -1,0 +1,103 @@
+name: Publish Orca Plugin
+
+# Packages `packages/orca` into a self-contained Orca plugin directory (with `orca-plugin.json`
+# at the repository root and bundled `dist/server.cjs` committed) and publishes it to a dedicated
+# GitHub repository tagged `v<version>` with the `orca-plugin` topic so Orca indexes it on
+# https://www.onorca.dev/plugins/<owner>/<repo>.
+#
+# Required repository secret:
+#   ORCA_PLUGIN_TOKEN — fine-grained PAT with Contents (read/write) + Administration/Metadata
+#                       on the target plugin repository (default: izzyjs/orca-edge-volar).
+# Optional repository variable:
+#   ORCA_PLUGIN_REPO  — target `owner/repo` (defaults to `izzyjs/orca-edge-volar`).
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'Target GitHub repository (owner/repo). Leave empty to use vars.ORCA_PLUGIN_REPO or izzyjs/orca-edge-volar.'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      repo:
+        required: false
+        type: string
+        default: ''
+    secrets:
+      ORCA_PLUGIN_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  publish-orca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build and package Orca plugin
+        id: pkg
+        run: |
+          npm run package -w orca-edge-volar -- --out "$RUNNER_TEMP/orca-plugin-release"
+          version=$(node -p "require('./packages/orca/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dir=$RUNNER_TEMP/orca-plugin-release" >> "$GITHUB_OUTPUT"
+
+      - name: Push release commit and tag to dedicated Orca plugin repository
+        env:
+          ORCA_PLUGIN_TOKEN: ${{ secrets.ORCA_PLUGIN_TOKEN }}
+          TARGET_REPO: ${{ inputs.repo || vars.ORCA_PLUGIN_REPO || 'izzyjs/orca-edge-volar' }}
+          RELEASE_DIR: ${{ steps.pkg.outputs.dir }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          if [ -z "$ORCA_PLUGIN_TOKEN" ]; then
+            echo "::notice::ORCA_PLUGIN_TOKEN secret is not set; skipping Orca plugin publish to $TARGET_REPO."
+            exit 0
+          fi
+
+          WORK="$RUNNER_TEMP/target-repo"
+          rm -rf "$WORK"
+          git clone "https://x-access-token:${ORCA_PLUGIN_TOKEN}@github.com/${TARGET_REPO}.git" "$WORK"
+
+          cd "$WORK"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Ensure a main branch exists even on an empty repository
+          if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+            git checkout -B main
+          fi
+
+          # Clear existing tracked files and copy the fresh packaged plugin
+          find "$WORK" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R "$RELEASE_DIR"/. "$WORK"/
+
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: release v${VERSION}"
+          fi
+
+          git push origin HEAD:main
+
+          TAG="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::notice::Tag ${TAG} already exists on ${TARGET_REPO}; skipping tag creation."
+          else
+            git tag -a "$TAG" -m "$TAG"
+            git push origin "$TAG"
+          fi
+
+          # Ensure the repository carries the `orca-plugin` discovery topic
+          GH_TOKEN="$ORCA_PLUGIN_TOKEN" gh repo edit "$TARGET_REPO" --add-topic orca-plugin || \
+            echo "::warning::Could not add topic 'orca-plugin' to ${TARGET_REPO}; add it manually in GitHub settings."

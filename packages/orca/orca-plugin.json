@@ -1,0 +1,129 @@
+{
+  "manifestVersion": 2,
+  "id": "edge-volar",
+  "name": "Edge (Volar)",
+  "version": "0.6.0",
+  "description": "Edge templates with TypeScript in Orca: syntax highlighting, language configuration, and live Volar diagnostics.",
+  "license": "MIT",
+  "homepage": "https://github.com/izzyjs/edge-volar",
+  "repository": "https://github.com/izzyjs/orca-edge-volar",
+  "icon": "icon.png",
+  "engines": {
+    "orca": ">=1.4.250"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "syntaxes": [
+      {
+        "id": "edge",
+        "title": "Edge",
+        "scopeName": "text.html.edge",
+        "path": "syntaxes/edge.tmLanguage.json",
+        "configuration": "language-configuration.json",
+        "extensions": [".edge"]
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "edge-template",
+        "title": "Edge Template",
+        "extension": ".edge",
+        "template": "templates/new.edge"
+      }
+    ],
+    "panels": [
+      {
+        "id": "diagnostics",
+        "title": "Edge (Volar)",
+        "icon": "code",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "edge-status",
+        "text": "Edge",
+        "icon": "code",
+        "tone": "neutral",
+        "tooltip": "Edge (Volar) template diagnostics — click to re-check workspace",
+        "command": "edgeLsp.checkWorkspace"
+      }
+    ],
+    "commands": [
+      {
+        "id": "edgeLsp.checkWorkspace",
+        "title": "Edge: Check Workspace Templates",
+        "when": "workspace"
+      },
+      {
+        "id": "edgeLsp.restart",
+        "title": "Edge: Restart Language Server",
+        "when": "global"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "editor.save.before",
+        "onError": "pass"
+      }
+    ],
+    "settings": [
+      {
+        "key": "enable",
+        "title": "Enable Edge Language Server",
+        "description": "Run Edge (Volar) diagnostics for .edge templates in the active workspace.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "checkOnSave",
+        "title": "Check templates on save",
+        "description": "Re-run Edge (Volar) diagnostics whenever a .edge file is saved in Orca.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "blockSaveOnError",
+        "title": "Block save on Edge errors",
+        "description": "Prevent saving a .edge file when Edge (Volar) reports syntax or TypeScript errors.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "trustedWorkspaces",
+        "title": "Load workspace plug-ins",
+        "description": "Allow Edge (Volar) to load framework plug-ins (such as edge-volar-adonis) from the workspace dependencies.",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}

@@ -11,5 +11,6 @@
     "packages/*/src/**/*.ts",
     "packages/*/bin/**/*.ts",
     "packages/*/tests/**/*.ts"
-  ]
+  ],
+  "exclude": ["packages/orca/src/**"]
 }

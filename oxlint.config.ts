@@ -1,7 +1,7 @@
 import { boringnodePreset } from '@boringnode/tooling/oxlint'
 
 export default boringnodePreset({
-  ignorePatterns: ['**/tests/fixtures/**', 'examples/**', '**/build/**', '**/dist/**'],
+  ignorePatterns: ['**/tests/fixtures/**', 'examples/**', '**/build/**', '**/dist/**', '**/release/**', '**/.orca/**'],
   rules: {
     // The compiler narrows edge-lexer tokens and TypeScript nodes by their `type`/`kind`, so assertions are its
     // normal way of working, not a shortcut around the checker.

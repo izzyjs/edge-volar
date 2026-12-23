@@ -27,6 +27,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
     permissions:
       contents: write # version commits, release tags and .vsix release assets
       pull-requests: write # the "chore: version packages" pull request
@@ -104,3 +106,10 @@ jobs:
           else
             echo "::notice::OVSX_PAT secret is not set; skipping Open VSX publish."
           fi
+
+  publish-orca:
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    uses: ./.github/workflows/publish-orca.yml
+    secrets:
+      ORCA_PLUGIN_TOKEN: ${{ secrets.ORCA_PLUGIN_TOKEN }}

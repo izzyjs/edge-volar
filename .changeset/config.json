@@ -7,7 +7,7 @@
     }
   ],
   "commit": false,
-  "fixed": [["edge-volar", "edge-volar-lsp", "edge-volar-adonis", "vscode-edge-volar"]],
+  "fixed": [["edge-volar", "edge-volar-lsp", "edge-volar-adonis", "vscode-edge-volar", "orca-edge-volar"]],
   "linked": [],
   "access": "public",
   "baseBranch": "main",

@@ -8,7 +8,7 @@
   ],
   "type": "module",
   "scripts": {
-    "build": "npm run build -w edge-volar && npm run build -w edge-volar-lsp -w edge-volar-adonis && npm run build -w vscode-edge-volar",
+    "build": "npm run build -w edge-volar && npm run build -w edge-volar-lsp -w edge-volar-adonis && npm run build -w vscode-edge-volar && npm run build -w orca-edge-volar",
     "setup:examples": "npm run build && node --import=@poppinss/ts-exec bin/setup_examples.ts",
     "test": "node --conditions=source --import=@poppinss/ts-exec --enable-source-maps bin/test.ts",
     "typecheck": "tsc --noEmit",

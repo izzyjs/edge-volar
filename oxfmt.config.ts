@@ -4,5 +4,15 @@ export default boringnodePreset({
   useTabs: false,
   semi: false,
   // the examples are apps as their starter kits generate them, formatted by their own tooling
-  ignorePatterns: ['examples/**', '**/tests/fixtures/**', '**/build/**', '**/dist/**', 'packages/tree-sitter/src/**'],
+  ignorePatterns: [
+    'examples/**',
+    '**/tests/fixtures/**',
+    '**/build/**',
+    '**/dist/**',
+    '**/release/**',
+    '**/.orca/**',
+    'packages/tree-sitter/src/**',
+    'packages/orca/language-configuration.json',
+    'packages/orca/syntaxes/**',
+  ],
 })
