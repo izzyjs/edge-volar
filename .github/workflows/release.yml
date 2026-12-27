@@ -110,6 +110,8 @@ jobs:
   publish-orca:
     needs: release
     if: needs.release.outputs.published == 'true'
+    permissions:
+      contents: read # checkout in the called workflow
     uses: ./.github/workflows/publish-orca.yml
     secrets:
       ORCA_PLUGIN_TOKEN: ${{ secrets.ORCA_PLUGIN_TOKEN }}
