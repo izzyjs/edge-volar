@@ -83,6 +83,25 @@ export function resolveServerPath(): string {
   )
 }
 
+/**
+ * Orca hosts plugins in `orca-runtime`, a Bun binary that cannot run script files, so
+ * `process.execPath` is only usable when it is a real Node (or Electron) executable.
+ */
+export function resolveNodePath(execPath = process.execPath): string {
+  if (process.env.EDGE_VOLAR_NODE) {
+    return process.env.EDGE_VOLAR_NODE
+  }
+
+  if (!path.basename(execPath).startsWith('orca-runtime')) {
+    return execPath
+  }
+
+  // shortcut: only the macOS bundle layout is known, add the others once checked on Windows/Linux
+  const electron = path.resolve(path.dirname(execPath), '../../../MacOS/Orca')
+
+  return fs.existsSync(electron) ? electron : 'node'
+}
+
 export function findEdgeFiles(rootDir: string, maxFiles = MAX_EDGE_FILES): string[] {
   const results: string[] = []
 
@@ -176,6 +195,7 @@ class StdioJsonRpcClient {
   #buffer: Buffer = Buffer.alloc(0)
   #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   #closed = false
+  #stderrTail = ''
   #log?: (message: string) => void
 
   constructor(proc: ChildProcessWithoutNullStreams, log?: (message: string) => void) {
@@ -187,14 +207,17 @@ class StdioJsonRpcClient {
       const text = chunk.toString('utf8').trim()
 
       if (text) {
+        this.#stderrTail = `${this.#stderrTail}\n${text}`.trim().slice(-500)
         this.#log?.(`[edge-lsp stderr] ${text}`)
       }
     })
     proc.on('error', (err) => {
       this.#failAll(new Error(`Edge LSP process error: ${err.message}`))
     })
-    proc.on('exit', (code, signal) => {
-      this.#failAll(new Error(`Edge LSP process exited unexpectedly (code=${code}, signal=${signal})`))
+    // `close` rather than `exit`: stderr is fully read by then
+    proc.on('close', (code, signal) => {
+      const reason = this.#stderrTail ? `: ${this.#stderrTail}` : ''
+      this.#failAll(new Error(`Edge LSP process exited unexpectedly (code=${code}, signal=${signal})${reason}`))
     })
   }
 
@@ -382,8 +405,9 @@ class StdioJsonRpcClient {
 export async function startEdgeLspSession(rootDir: string, options: StartSessionOptions): Promise<EdgeLspSession> {
   const serverPath = options.serverPath ?? resolveServerPath()
 
-  const proc = spawn(process.execPath, [serverPath, '--stdio'], {
+  const proc = spawn(resolveNodePath(), [serverPath, '--stdio'], {
     cwd: rootDir,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
 
