@@ -1,5 +1,12 @@
 # edge-volar-adonis
 
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [[`0b0271c`](https://github.com/izzyjs/edge-volar/commit/0b0271c234bc62c837f7b7f03f50c6907ba9f9a8)]:
+  - edge-volar@0.6.3
+
 ## 0.6.0
 
 ### Patch Changes

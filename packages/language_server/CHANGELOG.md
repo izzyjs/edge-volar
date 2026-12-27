@@ -1,5 +1,14 @@
 # edge-volar-lsp
 
+## 0.6.3
+
+### Patch Changes
+
+- [#35](https://github.com/izzyjs/edge-volar/pull/35) [`0b0271c`](https://github.com/izzyjs/edge-volar/commit/0b0271c234bc62c837f7b7f03f50c6907ba9f9a8) Thanks [@johnsoncodehk](https://github.com/johnsoncodehk)! - Keep Volar.js at 2.4, as 2.5 changes the API of language plugins.
+
+- Updated dependencies [[`0b0271c`](https://github.com/izzyjs/edge-volar/commit/0b0271c234bc62c837f7b7f03f50c6907ba9f9a8)]:
+  - edge-volar@0.6.3
+
 ## 0.6.0
 
 ### Patch Changes
