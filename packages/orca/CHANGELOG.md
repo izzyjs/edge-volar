@@ -1,0 +1,7 @@
+# orca-edge-volar
+
+## 0.6.3
+
+### Patch Changes
+
+- [#36](https://github.com/izzyjs/edge-volar/pull/36) [`e94cef9`](https://github.com/izzyjs/edge-volar/commit/e94cef98d1a52a012a1b705174aecb96dfa02eb3) Thanks [@lncitador](https://github.com/lncitador)! - Start the language server with Node when Orca hosts plugins in its Bun runtime, and show the server's stderr when it exits unexpectedly.
