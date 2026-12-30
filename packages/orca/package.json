@@ -1,6 +1,6 @@
 {
   "name": "orca-edge-volar",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "description": "Orca plugin for Edge templates with TypeScript: syntax highlighting, language configuration, and live Volar diagnostics.",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "edge-volar-lsp": "^0.6.4",
+    "edge-volar-lsp": "^0.6.5",
     "esbuild": "^0.24.0"
   },
   "engines": {
