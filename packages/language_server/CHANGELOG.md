@@ -1,5 +1,14 @@
 # edge-volar-lsp
 
+## 0.6.4
+
+### Patch Changes
+
+- [#39](https://github.com/izzyjs/edge-volar/pull/39) [`26a9430`](https://github.com/izzyjs/edge-volar/commit/26a943099c20961bcc1b7912117191bda9c5af2a) Thanks [@lncitador](https://github.com/lncitador)! - Untrusted workspaces (`trusted: false`) no longer load the project's TypeScript nor write into the project; the runtime typings are served from memory.
+
+- Updated dependencies []:
+  - edge-volar@0.6.4
+
 ## 0.6.3
 
 ### Patch Changes
