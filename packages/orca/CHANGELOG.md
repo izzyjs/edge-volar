@@ -1,5 +1,11 @@
 # orca-edge-volar
 
+## 0.6.5
+
+### Patch Changes
+
+- [#41](https://github.com/izzyjs/edge-volar/pull/41) [`c52ba3a`](https://github.com/izzyjs/edge-volar/commit/c52ba3a55f387d854a8514bedd62dd6b5be2ab3a) Thanks [@lncitador](https://github.com/lncitador)! - The published README records the source commit without a `-dirty` suffix.
+
 ## 0.6.4
 
 ### Patch Changes
