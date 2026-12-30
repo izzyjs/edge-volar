@@ -22,9 +22,7 @@
         "scopeName": "text.html.edge",
         "path": "syntaxes/edge.tmLanguage.json",
         "configuration": "language-configuration.json",
-        "extensions": [
-          ".edge"
-        ]
+        "extensions": [".edge"]
       }
     ],
     "newFiles": [
