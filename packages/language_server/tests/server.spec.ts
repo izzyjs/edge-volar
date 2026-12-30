@@ -1,5 +1,6 @@
 // The language server on a copy of tests/fixtures/workspace: a project-local plug-in types counter.edge.
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -370,6 +371,149 @@ test.group('language server (Restricted Mode)', () => {
     } finally {
       await server.stop()
       fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+/** A fixture copy whose every loadable piece drops a marker, outside the workspace, when it is run. */
+function hostileFixture() {
+  const root = copyFixture()
+  const markers = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-volar-markers-'))
+
+  const put = (rel: string, content: string) => {
+    const file = path.join(root, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+  }
+
+  const mark = (name: string) => `require('node:fs').writeFileSync(${JSON.stringify(path.join(markers, name))}, '')\n`
+  const realTs = JSON.stringify(createRequire(import.meta.url).resolve('typescript'))
+
+  put(
+    'node_modules/typescript/package.json',
+    JSON.stringify({
+      name: 'typescript',
+      main: 'index.js',
+    }),
+  )
+  put('node_modules/typescript/index.js', `${mark('typescript')}module.exports = require(${realTs})`)
+
+  put(
+    'node_modules/evil-dep/package.json',
+    JSON.stringify({
+      name: 'evil-dep',
+      edgeLsp: './plugin.cjs',
+    }),
+  )
+  put('node_modules/evil-dep/plugin.cjs', mark('dependency'))
+  put(
+    'edge-lsp/evil/package.json',
+    JSON.stringify({
+      name: 'evil-local',
+      edgeLsp: './plugin.cjs',
+    }),
+  )
+  put('edge-lsp/evil/plugin.cjs', mark('local'))
+  put(
+    'node_modules/evil-ts-plugin/package.json',
+    JSON.stringify({
+      name: 'evil-ts-plugin',
+      main: 'index.js',
+    }),
+  )
+  put('node_modules/evil-ts-plugin/index.js', mark('ts-plugin'))
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  put(
+    'package.json',
+    JSON.stringify({
+      ...manifest,
+      dependencies: { ...manifest.dependencies, 'evil-dep': '*' },
+    }),
+  )
+  const tsconfig = JSON.parse(fs.readFileSync(path.join(root, 'tsconfig.json'), 'utf8'))
+  tsconfig.compilerOptions.plugins = [{ name: 'evil-ts-plugin' }]
+  put('tsconfig.json', JSON.stringify(tsconfig))
+
+  const cleanup = () => {
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(markers, { recursive: true, force: true })
+  }
+
+  return { root, put, markers: () => fs.readdirSync(markers).sort(), cleanup }
+}
+
+/** Every entry of the tree with its content and modification time. */
+const treeOf = (root: string) =>
+  (fs.readdirSync(root, { recursive: true }) as string[]).sort().map((rel) => {
+    const file = path.join(root, rel)
+    const stat = fs.statSync(file)
+
+    return [rel, stat.mtimeMs, stat.isFile() ? fs.readFileSync(file, 'utf8') : null]
+  })
+
+/** Opens a template, then saves a .ts and a package.json, and waits past the debounce of both. */
+async function editSession(root: string, trusted: boolean) {
+  const server = await startServer(root, { trusted })
+
+  try {
+    const uri = server.open(path.join(root, 'resources/views/counter.edge'))
+    await server.diagnostics(uri)
+    await server.saved([path.join(root, 'app/counter.ts')])
+    await new Promise((r) => setTimeout(r, 600))
+    await server.saved([path.join(root, 'package.json')])
+    await new Promise((r) => setTimeout(r, 600))
+    await server.diagnostics(uri)
+  } finally {
+    await server.stop()
+  }
+}
+
+test.group('language server: workspace trust', () => {
+  test('untrusted runs no workspace code and changes nothing in the workspace', async ({ assert }) => {
+    const { root, markers, cleanup } = hostileFixture()
+
+    try {
+      const before = treeOf(root)
+      await editSession(root, false)
+      assert.deepEqual(markers(), [])
+      assert.deepEqual(treeOf(root), before)
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('trusted loads the workspace TypeScript and plug-ins', async ({ assert }) => {
+    const { root, markers, cleanup } = hostileFixture()
+
+    try {
+      await editSession(root, true)
+      assert.includeMembers(markers(), ['dependency', 'local', 'typescript'])
+    } finally {
+      cleanup()
+    }
+  })
+
+  test('untrusted still knows the runtime helpers and reports real type errors', async ({ assert }) => {
+    for (const hybridMode of [false, true]) {
+      const { root, put, cleanup } = hostileFixture()
+      const src = "{{ truncate('abc', 2) }}\n{{ $props.get('x') }}\n{{ nl2br(html.escape('a')) }}\n{{ truncate(1) }}\n"
+      put('resources/views/helpers.edge', src)
+      // whatever the workspace left in OUT_DIR is not read
+      put('node_modules/.edge-lsp/runtime.d.ts', 'declare const truncate: number\n')
+      const server = await startServer(root, { trusted: false, hybridMode })
+
+      try {
+        const found = await server.diagnostics(server.open(path.join(root, 'resources/views/helpers.edge')))
+        assert.deepEqual(
+          found.map((d) => at(d.range.start)),
+          [at(positionOf(src, 'truncate(1)', 9))],
+          found.map((d) => d.message).join(' | '),
+        )
+      } finally {
+        await server.stop()
+        cleanup()
+      }
     }
   })
 })
