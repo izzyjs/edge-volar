@@ -1,4 +1,5 @@
 // Bundles the Edge Volar language server and copies shared TextMate syntax assets from packages/vscode.
+import './sync_version.ts'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -30,19 +31,6 @@ export async function buildOrcaPlugin(): Promise<void> {
   }
 
   fs.writeFileSync(new URL('language-configuration.json', root), `${JSON.stringify(rawLangConfig, null, 2)}\n`)
-
-  // Keep orca-plugin.json version in sync with package.json
-  const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8')) as {
-    version: string
-  }
-
-  const manifestPath = new URL('orca-plugin.json', root)
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<string, unknown>
-
-  if (manifest.version !== pkg.version) {
-    manifest.version = pkg.version
-    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  }
 
   await build({
     bundle: true,
