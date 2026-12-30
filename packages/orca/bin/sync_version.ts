@@ -3,12 +3,13 @@
 import fs from 'node:fs'
 
 const root = new URL('../', import.meta.url)
-const read = (file: string) => JSON.parse(fs.readFileSync(new URL(file, root), 'utf8'))
+const manifestUrl = new URL('orca-plugin.json', root)
+const { version } = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'))
+const source = fs.readFileSync(manifestUrl, 'utf8')
 
-const { version } = read('package.json')
-const manifest = read('orca-plugin.json')
+// Replace only the version string: re-serialising the manifest would undo oxfmt's formatting.
+const next = source.replace(/^( {2}"version": )"[^"]*"/m, `$1"${version}"`)
 
-if (manifest.version !== version) {
-  manifest.version = version
-  fs.writeFileSync(new URL('orca-plugin.json', root), `${JSON.stringify(manifest, null, 2)}\n`)
+if (next !== source) {
+  fs.writeFileSync(manifestUrl, next)
 }
