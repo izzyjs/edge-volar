@@ -17,7 +17,7 @@
     "format": "oxfmt --check .",
     "format:fix": "oxfmt --write .",
     "changeset": "changeset",
-    "version-packages": "changeset version && npm install --package-lock-only",
+    "version-packages": "changeset version && node packages/orca/bin/sync_version.ts && npm install --package-lock-only",
     "release": "npm run build && changeset publish"
   },
   "devDependencies": {
