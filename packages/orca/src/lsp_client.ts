@@ -42,6 +42,8 @@ export interface EdgeLspSession {
 
 export interface StartSessionOptions {
   trusted: boolean
+  /** Aborting kills the server at once, even mid-`initialize`. */
+  signal: AbortSignal
   log?: (message: string) => void
   serverPath?: string
 }
@@ -100,6 +102,42 @@ export function resolveNodePath(execPath = process.execPath): string {
   const electron = path.resolve(path.dirname(execPath), '../../../MacOS/Orca')
 
   return fs.existsSync(electron) ? electron : 'node'
+}
+
+function isInside(dir: string, file: string): boolean {
+  // Both spellings: a symlink may point into the workspace, or live in it and point elsewhere
+  return [path.resolve, fs.realpathSync.native].some((resolve) => {
+    const rel = path.relative(resolve(dir), resolve(file))
+
+    return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`)
+  })
+}
+
+function isFile(file: string): boolean {
+  try {
+    return fs.statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** Without trust the executable must be absolute and outside the workspace, so relative `PATH` entries are skipped. */
+function resolveUntrustedNodePath(rootDir: string): string {
+  const node = resolveNodePath()
+  let candidates = [node]
+
+  if (path.basename(node) === node) {
+    const name = process.platform === 'win32' && !path.extname(node) ? `${node}.exe` : node
+    candidates = (process.env.PATH ?? '').split(path.delimiter).map((dir) => path.join(dir, name))
+  }
+
+  const found = candidates.find((file) => path.isAbsolute(file) && isFile(file) && !isInside(rootDir, file))
+
+  if (!found) {
+    throw new Error(`Edge (Volar): no Node executable outside the untrusted workspace (looked for "${node}").`)
+  }
+
+  return found
 }
 
 export function findEdgeFiles(rootDir: string, maxFiles = MAX_EDGE_FILES): string[] {
@@ -195,6 +233,7 @@ class StdioJsonRpcClient {
   #buffer: Buffer = Buffer.alloc(0)
   #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
   #closed = false
+  #killed = false
   #stderrTail = ''
   #log?: (message: string) => void
 
@@ -202,6 +241,8 @@ class StdioJsonRpcClient {
     this.#proc = proc
     this.#log = log
 
+    // EPIPE after a kill must not take the worker down
+    proc.stdin.on('error', () => {})
     proc.stdout.on('data', (chunk: Buffer) => this.#onData(chunk))
     proc.stderr.on('data', (chunk: Buffer) => {
       const text = chunk.toString('utf8').trim()
@@ -218,6 +259,8 @@ class StdioJsonRpcClient {
     proc.on('close', (code, signal) => {
       const reason = this.#stderrTail ? `: ${this.#stderrTail}` : ''
       this.#failAll(new Error(`Edge LSP process exited unexpectedly (code=${code}, signal=${signal})${reason}`))
+      // Reaps what the server left behind in its process group
+      this.kill()
     })
   }
 
@@ -229,6 +272,28 @@ class StdioJsonRpcClient {
     }
 
     this.#pending.clear()
+  }
+
+  /** Synchronous so that no server outlives the revocation that asked for it. */
+  kill(): void {
+    if (this.#killed) {
+      return
+    }
+
+    this.#killed = true
+    this.#failAll(new Error('Edge LSP server was stopped'))
+    const { pid } = this.#proc
+
+    // shortcut: on Windows only the server dies, not its children; use `taskkill /t` if it ever spawns any
+    if (pid && process.platform !== 'win32') {
+      try {
+        process.kill(-pid, 'SIGKILL')
+      } catch {
+        // the group is already gone
+      }
+    }
+
+    this.#proc.kill('SIGKILL')
   }
 
   #write(payload: Record<string, unknown>): void {
@@ -389,13 +454,7 @@ class StdioJsonRpcClient {
       this.#proc.once('exit', () => resolve())
     })
 
-    const killer = setTimeout(() => {
-      try {
-        this.#proc.kill()
-      } catch {
-        // ignore
-      }
-    }, 1_500)
+    const killer = setTimeout(() => this.kill(), 1_500)
 
     await exited
     clearTimeout(killer)
@@ -405,32 +464,67 @@ class StdioJsonRpcClient {
 export async function startEdgeLspSession(rootDir: string, options: StartSessionOptions): Promise<EdgeLspSession> {
   const serverPath = options.serverPath ?? resolveServerPath()
 
-  const proc = spawn(resolveNodePath(), [serverPath, '--stdio'], {
-    cwd: rootDir,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+  let node: string
+  let cwd = rootDir
+
+  if (options.trusted) {
+    node = resolveNodePath()
+  } else {
+    const fromEnv = !options.serverPath && serverPath === process.env.EDGE_VOLAR_SERVER
+
+    if (fromEnv && (!path.isAbsolute(serverPath) || isInside(rootDir, serverPath))) {
+      throw new Error('Edge (Volar): EDGE_VOLAR_SERVER must be an absolute path outside the untrusted workspace.')
+    }
+
+    node = resolveUntrustedNodePath(rootDir)
+    cwd = path.dirname(serverPath)
+
+    // A relative `--require` or module path would otherwise load workspace code
+    for (const key of Object.keys(env)) {
+      if (/^NODE_(OPTIONS|PATH)$/i.test(key)) {
+        delete env[key]
+      }
+    }
+  }
+
+  options.signal.throwIfAborted()
+
+  const proc = spawn(node, [serverPath, '--stdio'], {
+    cwd,
+    // Its own process group, so `kill` reaches the server's children too
+    detached: process.platform !== 'win32',
+    env,
     stdio: ['pipe', 'pipe', 'pipe'],
   })
 
   const rpc = new StdioJsonRpcClient(proc, options.log)
+  options.signal.addEventListener('abort', () => rpc.kill(), { once: true })
   const rootUri = pathToFileURL(rootDir).href
 
-  await rpc.request('initialize', {
-    processId: process.pid,
-    rootUri,
-    workspaceFolders: [{ uri: rootUri, name: path.basename(rootDir) }],
-    capabilities: {
-      textDocument: {
-        diagnostic: {},
+  try {
+    await rpc.request('initialize', {
+      processId: process.pid,
+      rootUri,
+      workspaceFolders: [{ uri: rootUri, name: path.basename(rootDir) }],
+      capabilities: {
+        textDocument: {
+          diagnostic: {},
+        },
+        workspace: {
+          didChangeWatchedFiles: { dynamicRegistration: true },
+        },
       },
-      workspace: {
-        didChangeWatchedFiles: { dynamicRegistration: true },
+      initializationOptions: {
+        trusted: options.trusted,
+        hybridMode: false,
       },
-    },
-    initializationOptions: {
-      trusted: options.trusted,
-      hybridMode: false,
-    },
-  })
+    })
+  } catch (error) {
+    rpc.kill()
+    throw error
+  }
+
   rpc.notify('initialized', {})
 
   const openVersions = new Map<string, number>()

@@ -10,6 +10,7 @@ import {
 } from '@volar/language-server/node.js'
 import {
   OUT_DIR,
+  RUNTIME_DTS,
   configPlugin,
   contextFor,
   edgeLanguagePlugin,
@@ -46,13 +47,24 @@ interface Project {
   root: string
   plugins: LoadedPlugin[]
   views: string[]
-  tagCache: { at: number; tags: Record<string, string>; viewNames: ReadonlySet<string> }
+  tagCache: {
+    at: number
+    tags: Record<string, string>
+    viewNames: ReadonlySet<string>
+  }
 }
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build'])
 
-/** Prefer the project's own TypeScript (same version as `tsc` and the user's tsserver); fall back to the bundled one. */
-function tsFor(dir: string): typeof ownTs {
+/**
+ * Prefer the project's own TypeScript (same version as `tsc` and the user's tsserver); fall back to the bundled one.
+ * Requiring it runs workspace code, so an untrusted workspace always gets the bundled one.
+ */
+function tsFor(dir: string, trusted: boolean): typeof ownTs {
+  if (!trusted) {
+    return ownTs
+  }
+
   try {
     return createRequire(path.join(dir, 'package.json'))('typescript') as typeof ownTs
   } catch {
@@ -123,7 +135,13 @@ const SOURCE_COMMENT = /^\s*\/\/\s*@source\s+(.+):(\d+):(\d+)\s*$/
  * line right above a declaration says where it was written: go-to lands there instead of on the copy.
  */
 function followSource<
-  T extends { uri?: string; range?: Range; targetUri?: string; targetRange?: Range; targetSelectionRange?: Range },
+  T extends {
+    uri?: string
+    range?: Range
+    targetUri?: string
+    targetRange?: Range
+    targetSelectionRange?: Range
+  },
 >(location: T): T {
   const uri = location.targetUri ?? location.uri
   const range = location.targetSelectionRange ?? location.range
@@ -148,11 +166,21 @@ function followSource<
   }
 
   const target = URI.file(path.resolve(path.dirname(file), comment[1])).toString()
-  const at = { line: Number(comment[2]) - 1, character: Number(comment[3]) - 1 }
+
+  const at = {
+    line: Number(comment[2]) - 1,
+    character: Number(comment[3]) - 1,
+  }
+
   const point = { start: at, end: at }
 
   return 'targetUri' in location
-    ? { ...location, targetUri: target, targetRange: point, targetSelectionRange: point }
+    ? {
+        ...location,
+        targetUri: target,
+        targetRange: point,
+        targetSelectionRange: point,
+      }
     : { ...location, uri: target, range: point }
 }
 
@@ -208,7 +236,10 @@ export function startServer() {
     try {
       const result = token
         ? await connection.sendRequest<T | null>('tsserver/request', { command, args }, token)
-        : await connection.sendRequest<T | null>('tsserver/request', { command, args })
+        : await connection.sendRequest<T | null>('tsserver/request', {
+            command,
+            args,
+          })
 
       return result ?? null
     } catch {
@@ -300,11 +331,17 @@ export function startServer() {
       }
 
       if (result && 'items' in result) {
-        return { ...result, items: dedupeCompletions(result.items.filter(isTemplateScope)) }
+        return {
+          ...result,
+          items: dedupeCompletions(result.items.filter(isTemplateScope)),
+        }
       }
 
       return result
     })
+
+  /** sync() writes into the workspace: every call goes through here, so none happens without trust */
+  const syncIfTrusted = (root: string, plugins: LoadedPlugin[]) => (trusted ? sync(root, plugins) : [])
 
   // views writes generated files into the project, so like the plug-ins it waits for a trusted workspace
   const projectPlugins = async (root: string) => {
@@ -362,8 +399,9 @@ export function startServer() {
       | undefined
 
     trusted = initOptions?.trusted !== false
-    hybridMode = initOptions?.hybridMode === true
-    const ts = hybridMode ? ownTs : tsFor(workspaceRoot)
+    // Hybrid Mode reads the runtime typings from disk, which an untrusted workspace never gets: use our own TypeScript
+    hybridMode = trusted && initOptions?.hybridMode === true
+    const ts = hybridMode ? ownTs : tsFor(workspaceRoot, trusted)
 
     if (hybridMode) {
       const ver = initOptions?.tsVersion ? ` ${initOptions.tsVersion}` : ''
@@ -391,7 +429,7 @@ export function startServer() {
 
       if (trusted) {
         const names = plugins.map((p) => p.name).join(', ') || 'no plug-ins'
-        log(`[edge-lsp] project ${rel}: synced ${sync(root, plugins).length} files into ${OUT_DIR} (${names})`)
+        log(`[edge-lsp] project ${rel}: synced ${syncIfTrusted(root, plugins).length} files into ${OUT_DIR} (${names})`)
       } else {
         log(`[edge-lsp] project ${rel}: untrusted workspace, plug-ins disabled`)
       }
@@ -399,13 +437,24 @@ export function startServer() {
 
     const project = hybridMode
       ? createSimpleProject([edgeLanguagePlugin(getCtx)])
-      : createTypeScriptProject(ts, undefined, ({ projectHost, configFileName }) => {
+      : createTypeScriptProject(ts, undefined, ({ projectHost, configFileName, sys }) => {
           // OUT_DIR is inside node_modules, which no tsconfig includes: the generated .d.ts (runtime, views, plug-ins)
           // become root files of the project, so the tsconfig needs no change.
           // Also exclude unopened .edge templates from the TypeScript program: templates never import each other via TS
           // (component Props already live in views.d.ts), so compiling 100+ closed templates only slows down startup and edits.
           const base = projectHost.getScriptFileNames.bind(projectHost)
           const projectDir = configFileName ? path.dirname(configFileName) : undefined
+
+          // untrusted: nothing is written, and whatever sits in OUT_DIR is the workspace's: serve the runtime typings
+          // from memory at the path sync() would have written them to
+          const runtimeDts =
+            !trusted && projectDir ? path.join(projectDir, OUT_DIR, 'runtime.d.ts').replaceAll('\\', '/') : undefined
+
+          if (runtimeDts) {
+            const { fileExists, readFile } = sys
+            sys.fileExists = (file) => file === runtimeDts || fileExists(file)
+            sys.readFile = (file, encoding) => (file === runtimeDts ? RUNTIME_DTS : readFile(file, encoding))
+          }
 
           projectHost.getScriptFileNames = () => {
             const openEdges = new Set<string>()
@@ -426,7 +475,7 @@ export function startServer() {
 
             const seen = new Set(names)
 
-            for (const file of extraDtsFor(projectDir)) {
+            for (const file of runtimeDts ? [runtimeDts] : extraDtsFor(projectDir)) {
               if (!seen.has(file)) {
                 names.push(file)
               }
@@ -558,7 +607,10 @@ export function startServer() {
 
         if (uri.path.endsWith('.edge')) {
           const p = projectFor(uri.fsPath)
-          void tsserverRequest('_edge:close', { file: virtualTsPath(uri.fsPath), projectRoot: p?.root })
+          void tsserverRequest('_edge:close', {
+            file: virtualTsPath(uri.fsPath),
+            projectRoot: p?.root,
+          })
         }
       })
     }
@@ -587,7 +639,7 @@ export function startServer() {
         if (reload) {
           void reloadProject(p).catch((err) => log(`[edge-lsp] reload error: ${String(err)}`))
         } else {
-          reportWritten(sync(p.root, p.plugins))
+          reportWritten(syncIfTrusted(p.root, p.plugins))
           // what a plug-in watches (Livewire's components.json) can change a template's state type: compile the open
           // templates again, or they keep the context they were compiled with
           void recompileOpen(p).catch((err) => log(`[edge-lsp] recompile error: ${String(err)}`))
@@ -669,7 +721,7 @@ export function startServer() {
     p.plugins = await projectPlugins(p.root)
     p.views = viewsDirs(p.root, p.plugins)
     p.tagCache.at = 0
-    const written = trusted ? sync(p.root, p.plugins) : []
+    const written = syncIfTrusted(p.root, p.plugins)
     const names = p.plugins.map((plugin) => plugin.name).join(', ') || 'no plug-ins'
     log(`[edge-lsp] project ${path.relative(workspaceRoot, p.root) || '.'}: plug-ins reloaded (${names})`)
     reportWritten(written)

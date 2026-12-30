@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "edge-volar",
   "name": "Edge (Volar)",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Edge templates with TypeScript in Orca: syntax highlighting, language configuration, and live Volar diagnostics.",
   "license": "MIT",
   "homepage": "https://github.com/izzyjs/edge-volar",
@@ -103,9 +103,9 @@
       {
         "key": "trustedWorkspaces",
         "title": "Load workspace plug-ins",
-        "description": "Allow Edge (Volar) to load framework plug-ins (such as edge-volar-adonis) from the workspace dependencies.",
+        "description": "Off by default. Turn on only for code you trust: lets Edge (Volar) run framework plug-ins (such as edge-volar-adonis) and TypeScript from the workspace dependencies and write generated types to node_modules/.edge-lsp.",
         "type": "boolean",
-        "default": true
+        "default": false
       }
     ]
   },

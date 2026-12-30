@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { copyToClipboard } from './clipboard.ts'
-import { startEdgeLspSession, type EdgeLspSession, type StartSessionOptions } from './lsp_client.ts'
+import { findEdgeFiles, startEdgeLspSession, type EdgeLspSession, type StartSessionOptions } from './lsp_client.ts'
 import { formatDiagnosticsMarkdown } from './markdown.ts'
 import type { DiagnosticsSnapshot, EdgeDiagnostic } from './protocol.ts'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
@@ -144,7 +144,7 @@ async function readSettings(orca: OrcaWorkerApi): Promise<PluginSettings> {
     enable: raw.enable !== false,
     checkOnSave: raw.checkOnSave !== false,
     blockSaveOnError: raw.blockSaveOnError === true,
-    trustedWorkspaces: raw.trustedWorkspaces !== false,
+    trustedWorkspaces: raw.trustedWorkspaces === true,
   }
 }
 
@@ -265,54 +265,88 @@ async function updateStatusBar(orca: OrcaWorkerApi, snapshot: DiagnosticsSnapsho
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const sessions = new Map<string, Promise<EdgeLspSession>>()
+  const sessions = new Map<
+    string,
+    { trusted: boolean; controller: AbortController; session: Promise<EdgeLspSession> }
+  >()
+
+  let generation = 0
+  let disposed = false
   let currentSnapshot: DiagnosticsSnapshot | null = null
   let checkSequence = 0
 
   const getFactory = (): SessionFactory => sessionFactoryOverride ?? startEdgeLspSession
 
-  const stopSession = async (rootDir: string): Promise<void> => {
-    const existing = sessions.get(rootDir)
-
-    if (!existing) {
-      return
-    }
-
+  // Synchronous, and aborting kills the server: a pending start must not keep a revoked one alive
+  const stopSession = (rootDir: string): void => {
+    sessions.get(rootDir)?.controller.abort()
     sessions.delete(rootDir)
+  }
 
-    try {
-      const session = await existing
-      await session.stop()
-    } catch {
-      // ignore stop failures
+  const stopAllSessions = (): void => {
+    generation += 1
+
+    for (const root of [...sessions.keys()]) {
+      stopSession(root)
     }
   }
 
-  const stopAllSessions = async (): Promise<void> => {
-    const roots = [...sessions.keys()]
-    await Promise.all(roots.map((root) => stopSession(root)))
-  }
+  // Trust is read here, never passed in: it can be revoked while a caller is awaiting
+  const getOrCreateSession = async (rootDir: string): Promise<EdgeLspSession> => {
+    for (;;) {
+      const seen = generation
+      const { enable, trustedWorkspaces: trusted } = await readSettings(orca)
 
-  const getOrCreateSession = async (rootDir: string, trusted: boolean): Promise<EdgeLspSession> => {
-    const existing = sessions.get(rootDir)
+      // No `await` from here to the spawn, or a stop could slip in between
+      if (disposed) {
+        throw new Error('Edge (Volar) was deactivated.')
+      }
 
-    if (existing) {
-      return existing
+      if (seen !== generation) {
+        continue
+      }
+
+      if (!enable) {
+        throw new Error('Edge (Volar) is disabled in plugin settings.')
+      }
+
+      let entry = sessions.get(rootDir)
+
+      if (entry && entry.trusted !== trusted) {
+        stopSession(rootDir)
+        continue
+      }
+
+      if (!entry) {
+        const controller = new AbortController()
+        const options = { trusted, signal: controller.signal, log: (msg: string) => orca.log(msg) }
+
+        const session = getFactory()(rootDir, options).catch((err) => {
+          if (sessions.get(rootDir)?.controller === controller) {
+            sessions.delete(rootDir)
+          }
+
+          throw err
+        })
+
+        entry = { trusted, controller, session }
+        sessions.set(rootDir, entry)
+      }
+
+      const session = await entry.session
+
+      // Re-checked after startup: a session whose trust no longer matches must not survive
+      const current = await readSettings(orca)
+      entry.controller.signal.throwIfAborted()
+
+      if (current.trustedWorkspaces === entry.trusted) {
+        return session
+      }
+
+      if (sessions.get(rootDir) === entry) {
+        stopSession(rootDir)
+      }
     }
-
-    const factory = getFactory()
-
-    const created = factory(rootDir, {
-      trusted,
-      log: (msg) => orca.log(msg),
-    }).catch((err) => {
-      sessions.delete(rootDir)
-      throw err
-    })
-
-    sessions.set(rootDir, created)
-
-    return created
   }
 
   const publish = async (snapshot: DiagnosticsSnapshot, persist = true): Promise<void> => {
@@ -329,12 +363,30 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
+  // Without a .edge file the server never starts, so nothing is written into the workspace
+  const hasTemplates = (rootDir: string): boolean => findEdgeFiles(rootDir, 1).length > 0
+
+  const publishNoTemplates = async (workspace: ResolvedWorkspace): Promise<DiagnosticsSnapshot> => {
+    stopSession(workspace.path)
+
+    const ready = emptySnapshot('ready', {
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      workspacePath: workspace.path,
+      checkedAt: Date.now(),
+    })
+
+    await publish(ready)
+
+    return ready
+  }
+
   const runWorkspaceCheck = async (options: { forceRestart?: boolean } = {}): Promise<DiagnosticsSnapshot> => {
     const seq = ++checkSequence
     const settings = await readSettings(orca)
 
     if (!settings.enable) {
-      await stopAllSessions()
+      stopAllSessions()
       const disabled = emptySnapshot('disabled')
       await publish(disabled)
 
@@ -363,7 +415,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       return remoteErr
     }
 
-    if (!sessionFactoryOverride && !fs.existsSync(workspace.path)) {
+    if (!fs.existsSync(workspace.path)) {
       const missingErr = emptySnapshot('error', {
         workspaceId: workspace.id,
         workspaceName: workspace.name,
@@ -374,6 +426,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       await publish(missingErr)
 
       return missingErr
+    }
+
+    if (!hasTemplates(workspace.path)) {
+      return publishNoTemplates(workspace)
     }
 
     const checking: DiagnosticsSnapshot = {
@@ -391,10 +447,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     try {
       if (options.forceRestart) {
-        await stopSession(workspace.path)
+        stopSession(workspace.path)
       }
 
-      const session = await getOrCreateSession(workspace.path, settings.trustedWorkspaces)
+      const session = await getOrCreateSession(workspace.path)
       const result = await session.checkWorkspace()
 
       if (seq !== checkSequence) {
@@ -420,7 +476,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 
       return ready
     } catch (error) {
-      await stopSession(workspace.path)
+      // A newer check superseded this one (and may have stopped its session)
+      if (seq !== checkSequence) {
+        return currentSnapshot ?? checking
+      }
+
+      stopSession(workspace.path)
       const message = error instanceof Error ? error.message : String(error)
       orca.log(`Edge (Volar) check failed: ${message}`)
 
@@ -441,9 +502,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     workspace: ResolvedWorkspace,
     filePath: string,
     text: string,
-    trusted: boolean,
   ): Promise<EdgeDiagnostic[]> => {
-    const session = await getOrCreateSession(workspace.path, trusted)
+    if (!hasTemplates(workspace.path)) {
+      await publishNoTemplates(workspace)
+
+      return []
+    }
+
+    const session = await getOrCreateSession(workspace.path)
     const relPath = toPosixRelative(workspace.path, filePath)
     const fileDiagnostics = await session.checkFile(filePath, text)
 
@@ -546,7 +612,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('server.restart', async () => {
-    await stopAllSessions()
+    stopAllSessions()
 
     return runWorkspaceCheck({ forceRestart: true })
   })
@@ -559,7 +625,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.commands.register('edgeLsp.restart', async () => {
-    await stopAllSessions()
+    stopAllSessions()
     const snapshot = await runWorkspaceCheck({ forceRestart: true })
     const summary = formatSummary(snapshot)
 
@@ -601,7 +667,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.events.on('workspace.removed', async (event) => {
-    await stopSession(event.path)
+    stopSession(event.path)
 
     if (currentSnapshot?.workspacePath === event.path) {
       await publish(emptySnapshot('no-workspace'), false)
@@ -611,7 +677,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   // Settings listener
   orca.settings.onDidChange((change) => {
     if (change.key === 'enable' || change.key === 'trustedWorkspaces') {
-      void stopAllSessions().then(() => runWorkspaceCheck({ forceRestart: true }))
+      stopAllSessions()
+      void runWorkspaceCheck({ forceRestart: true }).catch((err) => {
+        orca.log(`Edge (Volar) check failed: ${String(err)}`)
+      })
     }
   })
 
@@ -636,9 +705,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       const existing = sessions.get(workspace.path)
 
       if (existing && /\.(ts|mts|js|mjs|json)$/.test(event.path)) {
-        void existing.then((session) => {
-          session.notifyFileSaved(event.path)
-        })
+        void existing.session.then(
+          (session) => session.notifyFileSaved(event.path),
+          () => {}, // the start failed or was aborted, and is reported by whoever asked for it
+        )
       }
 
       return next()
@@ -646,7 +716,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
     if (!settings.blockSaveOnError) {
       // Non-blocking: let the save finish immediately and refresh diagnostics right after
-      void checkSingleFile(workspace, event.path, event.text, settings.trustedWorkspaces).catch((err) => {
+      void checkSingleFile(workspace, event.path, event.text).catch((err) => {
         orca.log(`Edge (Volar) save check failed: ${String(err)}`)
       })
 
@@ -656,7 +726,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     // Blocking mode: run within a safe budget below Orca's 2s hook timeout
     try {
       const diagnostics = await Promise.race([
-        checkSingleFile(workspace, event.path, event.text, settings.trustedWorkspaces),
+        checkSingleFile(workspace, event.path, event.text),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), HOOK_CHECK_TIMEOUT_MS)),
       ])
 
@@ -681,7 +751,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   activeDeactivate = async () => {
-    await stopAllSessions()
+    disposed = true
+    checkSequence += 1
+    stopAllSessions()
   }
 }
 

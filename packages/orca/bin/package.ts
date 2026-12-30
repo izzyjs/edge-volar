@@ -1,5 +1,6 @@
 // Packages a clean, self-contained Orca plugin directory ready to commit and tag in a dedicated
 // plugin repository (orca-plugin.json at root, bundled dist/server.cjs included, no node_modules).
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,12 +28,18 @@ function copyFilteredSrc(srcDir: string, destDir: string): void {
     }
 
     // Omit unit tests and check scenarios from the published plugin artifact
-    if (/\.(test|check)\.(ts|tsx|js|jsx)$/.test(entry.name)) {
+    if (/\.(test|check|fake)\.(ts|tsx|js|jsx)$/.test(entry.name)) {
       continue
     }
 
     fs.copyFileSync(from, to)
   }
+}
+
+function sourceCommit(repo: string): string {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
+
+  return `${git('rev-parse', 'HEAD')}${git('status', '--porcelain') ? '-dirty' : ''}`
 }
 
 function measureDir(dir: string): { files: number; bytes: number } {
@@ -75,6 +82,9 @@ export async function packageOrcaPlugin(outDir?: string): Promise<{
     version: string
   }
 
+  // Read before writing the output, which could itself dirty the tree
+  const commit = sourceCommit(monorepoRoot)
+
   fs.rmSync(targetDir, { recursive: true, force: true })
   fs.mkdirSync(targetDir, { recursive: true })
 
@@ -90,6 +100,9 @@ export async function packageOrcaPlugin(outDir?: string): Promise<{
       fs.copyFileSync(src, path.join(targetDir, file))
     }
   }
+
+  const readmePath = path.join(targetDir, 'README.md')
+  fs.writeFileSync(readmePath, fs.readFileSync(readmePath, 'utf8').replaceAll('EDGE_VOLAR_COMMIT', commit))
 
   const licensePath = path.join(monorepoRoot, 'LICENSE.md')
 
